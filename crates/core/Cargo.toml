@@ -1,0 +1,28 @@
+[package]
+name = "classroom-core"
+version.workspace = true
+edition.workspace = true
+description = "Classroom Sync engine: Google Classroom/Drive REST, manifest, naming, sync, download engine"
+
+[lib]
+name = "classroom_core"
+
+[dependencies]
+ureq = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dotenvy = "0.15"
+dirs = "6"
+tiny_http = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[dev-dependencies]

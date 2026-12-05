@@ -15,10 +15,12 @@ Desktop\Classroom\
             └── Turned in\           ← your own submitted files, with their real names
 ```
 
+> **v2 in progress:** the app is being rewritten in Rust (smaller, less memory). Until it's finished, the app you build and use is still the Python one in `legacy-python\`. Developers: see *Rust version (developers)* at the end.
+
 ## Build the .exe (once)
 
 1. Unzip this folder anywhere.
-2. Double-click **`build.bat`**. It sets up a private build environment, packages the app, and copies **`ClassroomSync.exe` to your Desktop**. This takes 2–4 minutes.
+2. Double-click **`legacy-python\build.bat`**. It sets up a private build environment, packages the app, and copies **`ClassroomSync.exe` to your Desktop**. This takes 2–4 minutes.
    - If it says Python is missing, run `winget install Python.Python.3.12` in a terminal and then run `build.bat` again.
 3. If SmartScreen warns you on the first launch, click **More info → Run anyway**. Unsigned home-made apps always get this warning.
 
@@ -32,7 +34,7 @@ Google requires you to have your own OAuth client before any app can read Classr
 4. In the app, click **Choose credentials.json…**, then sign in with Google in the browser tab that opens.
 5. **University accounts (EWU):** click **Sign in to Google for downloads…** under Options. A separate browser window opens: sign in with your university account there, **close that window**, then click OK in the app. A green **✓ signed in** appears. You only do this once (see below).
 
-**Tip:** if you put `credentials.json` next to `build.bat` *before* building, it gets built into the exe and the app skips step 4's file picker. Only do that for your own copy; don't share that exe.
+**Tip:** if you put `credentials.json` next to `legacy-python\build.bat` *before* building, it gets built into the exe and the app skips step 4's file picker. Only do that for your own copy; don't share that exe.
 
 ## Everyday use
 
@@ -89,3 +91,17 @@ If you used the old "Download through my web browser" option, the app keeps you 
 | The build failed | Send the contents of `build.log` to Claude. |
 
 The app keeps its settings, sign-in and its own browser profile (`browser-profile`) in `%APPDATA%\ClassroomSync`, and unfinished downloads in `partial` (deleted after 30 days if never finished). Delete that folder to reset it. **Sign out** also offers to delete the browser profile.
+
+## Rust version (developers)
+
+Needs Rust (`winget install Rustlang.Rustup`). From this folder:
+
+```
+cargo test --workspace                                   # all tests, fakes only, no Google
+cargo build -p classroom-sync-cli --release              # target
+elease\classroom-sync.exe
+target
+elease\classroom-sync.exe --help                # same flags as the Python CLI
+```
+
+The command-line version uses the same settings folder, sign-in and `Classroom` folder as the app. The first run moves your sign-in into Windows Credential Manager, so you don't sign in again. It has no built-in browser yet, so on a university account run it with `--dry-run` only. The GUI comes in a later phase.

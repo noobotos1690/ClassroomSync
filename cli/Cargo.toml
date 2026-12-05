@@ -1,0 +1,12 @@
+[package]
+name = "classroom-sync-cli"
+version.workspace = true
+edition.workspace = true
+description = "Classroom Sync command line (same flags as the Python CLI)"
+
+[[bin]]
+name = "classroom-sync"
+path = "src/main.rs"
+
+[dependencies]
+classroom-core = { path = "../crates/core" }

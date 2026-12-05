@@ -8,3 +8,4 @@ target/
 credentials.json
 token*.json
 .env
+legacy-python/.build-venv/

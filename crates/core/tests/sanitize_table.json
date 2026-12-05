@@ -1,0 +1,1082 @@
+[
+[
+"CSE 246: Algorithms",
+80,
+true,
+"CSE 246꞉ Algorithms"
+],
+[
+"CSE 246: Algorithms",
+120,
+true,
+"CSE 246꞉ Algorithms"
+],
+[
+"CSE 246: Algorithms",
+30,
+true,
+"CSE 246꞉ Algorithms"
+],
+[
+"CSE 246: Algorithms",
+80,
+false,
+"CSE 246: Algorithms"
+],
+[
+"CSE 246: Algorithms",
+120,
+false,
+"CSE 246: Algorithms"
+],
+[
+"CSE 246: Algorithms",
+30,
+false,
+"CSE 246: Algorithms"
+],
+[
+"Lab 1: \"Trees\"? <a|b> *x* \\ / end",
+80,
+true,
+"Lab 1꞉ ”Trees”？ ‹a｜b› ＊x＊ ⧵ ⁄ end"
+],
+[
+"Lab 1: \"Trees\"? <a|b> *x* \\ / end",
+120,
+true,
+"Lab 1꞉ ”Trees”？ ‹a｜b› ＊x＊ ⧵ ⁄ end"
+],
+[
+"Lab 1: \"Trees\"? <a|b> *x* \\ / end",
+30,
+true,
+"Lab 1꞉ ”Trees”？ ‹a｜b› ＊x＊ ⧵ ⁄"
+],
+[
+"Lab 1: \"Trees\"? <a|b> *x* \\ / end",
+80,
+false,
+"Lab 1: \"Trees\"? <a|b> *x* \\ ⁄ end"
+],
+[
+"Lab 1: \"Trees\"? <a|b> *x* \\ / end",
+120,
+false,
+"Lab 1: \"Trees\"? <a|b> *x* \\ ⁄ end"
+],
+[
+"Lab 1: \"Trees\"? <a|b> *x* \\ / end",
+30,
+false,
+"Lab 1: \"Trees\"? <a|b> *x* \\ ⁄"
+],
+[
+"con",
+80,
+true,
+"_con"
+],
+[
+"con",
+120,
+true,
+"_con"
+],
+[
+"con",
+30,
+true,
+"_con"
+],
+[
+"con",
+80,
+false,
+"con"
+],
+[
+"con",
+120,
+false,
+"con"
+],
+[
+"con",
+30,
+false,
+"con"
+],
+[
+"CON.txt",
+80,
+true,
+"_CON.txt"
+],
+[
+"CON.txt",
+120,
+true,
+"_CON.txt"
+],
+[
+"CON.txt",
+30,
+true,
+"_CON.txt"
+],
+[
+"CON.txt",
+80,
+false,
+"CON.txt"
+],
+[
+"CON.txt",
+120,
+false,
+"CON.txt"
+],
+[
+"CON.txt",
+30,
+false,
+"CON.txt"
+],
+[
+"nul.tar.gz",
+80,
+true,
+"_nul.tar.gz"
+],
+[
+"nul.tar.gz",
+120,
+true,
+"_nul.tar.gz"
+],
+[
+"nul.tar.gz",
+30,
+true,
+"_nul.tar.gz"
+],
+[
+"nul.tar.gz",
+80,
+false,
+"nul.tar.gz"
+],
+[
+"nul.tar.gz",
+120,
+false,
+"nul.tar.gz"
+],
+[
+"nul.tar.gz",
+30,
+false,
+"nul.tar.gz"
+],
+[
+"com1",
+80,
+true,
+"_com1"
+],
+[
+"com1",
+120,
+true,
+"_com1"
+],
+[
+"com1",
+30,
+true,
+"_com1"
+],
+[
+"com1",
+80,
+false,
+"com1"
+],
+[
+"com1",
+120,
+false,
+"com1"
+],
+[
+"com1",
+30,
+false,
+"com1"
+],
+[
+"LPT9.doc",
+80,
+true,
+"_LPT9.doc"
+],
+[
+"LPT9.doc",
+120,
+true,
+"_LPT9.doc"
+],
+[
+"LPT9.doc",
+30,
+true,
+"_LPT9.doc"
+],
+[
+"LPT9.doc",
+80,
+false,
+"LPT9.doc"
+],
+[
+"LPT9.doc",
+120,
+false,
+"LPT9.doc"
+],
+[
+"LPT9.doc",
+30,
+false,
+"LPT9.doc"
+],
+[
+"Lecture 1...",
+80,
+true,
+"Lecture 1"
+],
+[
+"Lecture 1...",
+120,
+true,
+"Lecture 1"
+],
+[
+"Lecture 1...",
+30,
+true,
+"Lecture 1"
+],
+[
+"Lecture 1...",
+80,
+false,
+"Lecture 1"
+],
+[
+"Lecture 1...",
+120,
+false,
+"Lecture 1"
+],
+[
+"Lecture 1...",
+30,
+false,
+"Lecture 1"
+],
+[
+"  spaced   out  ",
+80,
+true,
+"spaced out"
+],
+[
+"  spaced   out  ",
+120,
+true,
+"spaced out"
+],
+[
+"  spaced   out  ",
+30,
+true,
+"spaced out"
+],
+[
+"  spaced   out  ",
+80,
+false,
+"spaced out"
+],
+[
+"  spaced   out  ",
+120,
+false,
+"spaced out"
+],
+[
+"  spaced   out  ",
+30,
+false,
+"spaced out"
+],
+[
+"trailing dots. . .",
+80,
+true,
+"trailing dots"
+],
+[
+"trailing dots. . .",
+120,
+true,
+"trailing dots"
+],
+[
+"trailing dots. . .",
+30,
+true,
+"trailing dots"
+],
+[
+"trailing dots. . .",
+80,
+false,
+"trailing dots"
+],
+[
+"trailing dots. . .",
+120,
+false,
+"trailing dots"
+],
+[
+"trailing dots. . .",
+30,
+false,
+"trailing dots"
+],
+[
+"",
+80,
+true,
+"untitled"
+],
+[
+"",
+120,
+true,
+"untitled"
+],
+[
+"",
+30,
+true,
+"untitled"
+],
+[
+"",
+80,
+false,
+"untitled"
+],
+[
+"",
+120,
+false,
+"untitled"
+],
+[
+"",
+30,
+false,
+"untitled"
+],
+[
+"   ",
+80,
+true,
+"untitled"
+],
+[
+"   ",
+120,
+true,
+"untitled"
+],
+[
+"   ",
+30,
+true,
+"untitled"
+],
+[
+"   ",
+80,
+false,
+"untitled"
+],
+[
+"   ",
+120,
+false,
+"untitled"
+],
+[
+"   ",
+30,
+false,
+"untitled"
+],
+[
+"...",
+80,
+true,
+"untitled"
+],
+[
+"...",
+120,
+true,
+"untitled"
+],
+[
+"...",
+30,
+true,
+"untitled"
+],
+[
+"...",
+80,
+false,
+"untitled"
+],
+[
+"...",
+120,
+false,
+"untitled"
+],
+[
+"...",
+30,
+false,
+"untitled"
+],
+[
+"tab\there\nnew\u0000null\u001fus",
+80,
+true,
+"tab here new null us"
+],
+[
+"tab\there\nnew\u0000null\u001fus",
+120,
+true,
+"tab here new null us"
+],
+[
+"tab\there\nnew\u0000null\u001fus",
+30,
+true,
+"tab here new null us"
+],
+[
+"tab\there\nnew\u0000null\u001fus",
+80,
+false,
+"tab here new null us"
+],
+[
+"tab\there\nnew\u0000null\u001fus",
+120,
+false,
+"tab here new null us"
+],
+[
+"tab\there\nnew\u0000null\u001fus",
+30,
+false,
+"tab here new null us"
+],
+[
+"non breaking em　ideo",
+80,
+true,
+"non breaking em ideo"
+],
+[
+"non breaking em　ideo",
+120,
+true,
+"non breaking em ideo"
+],
+[
+"non breaking em　ideo",
+30,
+true,
+"non breaking em ideo"
+],
+[
+"non breaking em　ideo",
+80,
+false,
+"non breaking em ideo"
+],
+[
+"non breaking em　ideo",
+120,
+false,
+"non breaking em ideo"
+],
+[
+"non breaking em　ideo",
+30,
+false,
+"non breaking em ideo"
+],
+[
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+80,
+true,
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+],
+[
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+120,
+true,
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+],
+[
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+30,
+true,
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+],
+[
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+80,
+false,
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+],
+[
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+120,
+false,
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+],
+[
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+30,
+false,
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+],
+[
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.pdf",
+80,
+true,
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü"
+],
+[
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.pdf",
+120,
+true,
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.pdf"
+],
+[
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.pdf",
+30,
+true,
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüü"
+],
+[
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.pdf",
+80,
+false,
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü"
+],
+[
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.pdf",
+120,
+false,
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.pdf"
+],
+[
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.pdf",
+30,
+false,
+"üüüüüüüüüüüüüüüüüüüüüüüüüüüüüü"
+],
+[
+"Report: final version (v2).docx",
+80,
+true,
+"Report꞉ final version (v2).docx"
+],
+[
+"Report: final version (v2).docx",
+120,
+true,
+"Report꞉ final version (v2).docx"
+],
+[
+"Report: final version (v2).docx",
+30,
+true,
+"Report꞉ final version (v2).doc"
+],
+[
+"Report: final version (v2).docx",
+80,
+false,
+"Report: final version (v2).docx"
+],
+[
+"Report: final version (v2).docx",
+120,
+false,
+"Report: final version (v2).docx"
+],
+[
+"Report: final version (v2).docx",
+30,
+false,
+"Report: final version (v2).doc"
+],
+[
+"a/b/c",
+80,
+true,
+"a⁄b⁄c"
+],
+[
+"a/b/c",
+120,
+true,
+"a⁄b⁄c"
+],
+[
+"a/b/c",
+30,
+true,
+"a⁄b⁄c"
+],
+[
+"a/b/c",
+80,
+false,
+"a⁄b⁄c"
+],
+[
+"a/b/c",
+120,
+false,
+"a⁄b⁄c"
+],
+[
+"a/b/c",
+30,
+false,
+"a⁄b⁄c"
+],
+[
+"CSE200 ꞉ Computer-Aided Engineering Drawing,",
+80,
+true,
+"CSE200 ꞉ Computer-Aided Engineering Drawing,"
+],
+[
+"CSE200 ꞉ Computer-Aided Engineering Drawing,",
+120,
+true,
+"CSE200 ꞉ Computer-Aided Engineering Drawing,"
+],
+[
+"CSE200 ꞉ Computer-Aided Engineering Drawing,",
+30,
+true,
+"CSE200 ꞉ Computer-Aided Engine"
+],
+[
+"CSE200 ꞉ Computer-Aided Engineering Drawing,",
+80,
+false,
+"CSE200 ꞉ Computer-Aided Engineering Drawing,"
+],
+[
+"CSE200 ꞉ Computer-Aided Engineering Drawing,",
+120,
+false,
+"CSE200 ꞉ Computer-Aided Engineering Drawing,"
+],
+[
+"CSE200 ꞉ Computer-Aided Engineering Drawing,",
+30,
+false,
+"CSE200 ꞉ Computer-Aided Engine"
+],
+[
+"emoji 😀 test",
+80,
+true,
+"emoji 😀 test"
+],
+[
+"emoji 😀 test",
+120,
+true,
+"emoji 😀 test"
+],
+[
+"emoji 😀 test",
+30,
+true,
+"emoji 😀 test"
+],
+[
+"emoji 😀 test",
+80,
+false,
+"emoji 😀 test"
+],
+[
+"emoji 😀 test",
+120,
+false,
+"emoji 😀 test"
+],
+[
+"emoji 😀 test",
+30,
+false,
+"emoji 😀 test"
+],
+[
+"Chapter-2",
+80,
+true,
+"Chapter-2"
+],
+[
+"Chapter-2",
+120,
+true,
+"Chapter-2"
+],
+[
+"Chapter-2",
+30,
+true,
+"Chapter-2"
+],
+[
+"Chapter-2",
+80,
+false,
+"Chapter-2"
+],
+[
+"Chapter-2",
+120,
+false,
+"Chapter-2"
+],
+[
+"Chapter-2",
+30,
+false,
+"Chapter-2"
+],
+[
+"  .hidden",
+80,
+true,
+".hidden"
+],
+[
+"  .hidden",
+120,
+true,
+".hidden"
+],
+[
+"  .hidden",
+30,
+true,
+".hidden"
+],
+[
+"  .hidden",
+80,
+false,
+".hidden"
+],
+[
+"  .hidden",
+120,
+false,
+".hidden"
+],
+[
+"  .hidden",
+30,
+false,
+".hidden"
+],
+[
+"MKT 7101: chapter 2.pptx",
+80,
+true,
+"MKT 7101꞉ chapter 2.pptx"
+],
+[
+"MKT 7101: chapter 2.pptx",
+120,
+true,
+"MKT 7101꞉ chapter 2.pptx"
+],
+[
+"MKT 7101: chapter 2.pptx",
+30,
+true,
+"MKT 7101꞉ chapter 2.pptx"
+],
+[
+"MKT 7101: chapter 2.pptx",
+80,
+false,
+"MKT 7101: chapter 2.pptx"
+],
+[
+"MKT 7101: chapter 2.pptx",
+120,
+false,
+"MKT 7101: chapter 2.pptx"
+],
+[
+"MKT 7101: chapter 2.pptx",
+30,
+false,
+"MKT 7101: chapter 2.pptx"
+],
+[
+"\u001c\u001d\u001e\u001f",
+80,
+true,
+"untitled"
+],
+[
+"\u001c\u001d\u001e\u001f",
+120,
+true,
+"untitled"
+],
+[
+"\u001c\u001d\u001e\u001f",
+30,
+true,
+"untitled"
+],
+[
+"\u001c\u001d\u001e\u001f",
+80,
+false,
+"untitled"
+],
+[
+"\u001c\u001d\u001e\u001f",
+120,
+false,
+"untitled"
+],
+[
+"\u001c\u001d\u001e\u001f",
+30,
+false,
+"untitled"
+],
+[
+"conX",
+80,
+true,
+"conX"
+],
+[
+"conX",
+120,
+true,
+"conX"
+],
+[
+"conX",
+30,
+true,
+"conX"
+],
+[
+"conX",
+80,
+false,
+"conX"
+],
+[
+"conX",
+120,
+false,
+"conX"
+],
+[
+"conX",
+30,
+false,
+"conX"
+],
+[
+"aux.",
+80,
+true,
+"_aux"
+],
+[
+"aux.",
+120,
+true,
+"_aux"
+],
+[
+"aux.",
+30,
+true,
+"_aux"
+],
+[
+"aux.",
+80,
+false,
+"aux"
+],
+[
+"aux.",
+120,
+false,
+"aux"
+],
+[
+"aux.",
+30,
+false,
+"aux"
+],
+[
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ",
+80,
+true,
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ"
+],
+[
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ",
+120,
+true,
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ"
+],
+[
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ",
+30,
+true,
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ"
+],
+[
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ",
+80,
+false,
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ"
+],
+[
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ",
+120,
+false,
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ"
+],
+[
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ",
+30,
+false,
+"ΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩΩ"
+],
+[
+"ends with space and dot .",
+80,
+true,
+"ends with space and dot"
+],
+[
+"ends with space and dot .",
+120,
+true,
+"ends with space and dot"
+],
+[
+"ends with space and dot .",
+30,
+true,
+"ends with space and dot"
+],
+[
+"ends with space and dot .",
+80,
+false,
+"ends with space and dot"
+],
+[
+"ends with space and dot .",
+120,
+false,
+"ends with space and dot"
+],
+[
+"ends with space and dot .",
+30,
+false,
+"ends with space and dot"
+],
+[
+"multi\r\n\r\nline",
+80,
+true,
+"multi line"
+],
+[
+"multi\r\n\r\nline",
+120,
+true,
+"multi line"
+],
+[
+"multi\r\n\r\nline",
+30,
+true,
+"multi line"
+],
+[
+"multi\r\n\r\nline",
+80,
+false,
+"multi line"
+],
+[
+"multi\r\n\r\nline",
+120,
+false,
+"multi line"
+],
+[
+"multi\r\n\r\nline",
+30,
+false,
+"multi line"
+]
+]

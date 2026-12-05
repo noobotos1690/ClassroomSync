@@ -13,7 +13,24 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 
 ---
 
-## 0. Decisions to confirm before Phase 1
+## Phase status
+
+| Phase | State |
+|---|---|
+| 0 Audit | done (cf8e8bb) |
+| 1 Core + CLI | done: `crates/core` (auth, REST client, manifest, naming, download engine, Syncer) + `cli/`. 44 Rust tests. Real-account `--dry-run` (chromium): 109 unchanged, 1 new (the MKT post sharing a file, bug a), manifest byte-identical. |
+| 2 CDP | next: `crates/cdp`, implements `sync::BrowserProvider` / `sync::Browser`. All of §1.7 except the Syncer-side items. |
+| 3 GUI | §1.13, 1.14, 1.16, 1.17, 1.18, 1.21. |
+| 4 Packaging | bundled `credentials.json`, icon, `build.bat`. |
+| 5 Tests + numbers | golden Python-vs-Rust run, §5 measurements. |
+
+Phase 1 bug fixes (§3) with tests in `crates/core/tests/sync.rs`: a (migration, ported), b, c, d1, d2, d9, d10.
+d3 (atomic replace, cross-drive safe) is exercised by the changed-post tests.
+d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
+
+---
+
+## 0. Decisions (D1, D2 accepted 2026-12-05 with "start Phase 1")
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -28,32 +45,32 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 ## 1. Feature inventory
 
 ### 1.1 Auth
-- [ ] Installed-app OAuth (Desktop client from `credentials.json` key `"installed"`), loopback on `127.0.0.1:<random port>`, system browser, `prompt=consent`, **5-minute timeout**, success page text "Signed in! You can close this tab and go back to Classroom Sync." (`classroom_core.py:234-240`). Rust: hand-written + PKCE (Python's oauthlib flow has no PKCE: `[~]` adds it).
-- [ ] SCOPES exactly as `classroom_core.py:45-54` (7 scopes incl. `openid`, `userinfo.email`). **Never fail on scope mismatch**: Google returns `classroom.coursework.me.readonly` as `classroom.student-submissions.me.readonly` (§6.2; Python sets `OAUTHLIB_RELAX_TOKEN_SCOPE`, line 40).
-- [ ] Credentials file lookup: `%APPDATA%\ClassroomSync\credentials.json` first, then one bundled in the exe (`client_secrets_path`, line 141). Rust: bundle via `include_bytes!` only if `credentials.json` sits next to `build.bat` at build time (same rule as Python).
-- [ ] Token: load `token-v2.json`, refresh if expired, refresh failure → interactive sign-in (or `SetupError("Not signed in.")` when non-interactive). Saved after every connect, `chmod 600` (lines 212-255).
-- [ ] Sign out = delete the token (line 258) + GUI offers to delete all browser profiles (`app.py:495-508`).
-- [ ] Account e-mail: OpenID `https://openidconnect.googleapis.com/v1/userinfo` first (works when Drive is blocked), Drive `about.get(fields=user(emailAddress))` as fallback, else `""` (lines 268-279).
+- [x] Installed-app OAuth (Desktop client from `credentials.json` key `"installed"`), loopback on `127.0.0.1:<random port>`, system browser, `prompt=consent`, **5-minute timeout**, success page text "Signed in! You can close this tab and go back to Classroom Sync." (`classroom_core.py:234-240`). Rust: hand-written + PKCE (Python's oauthlib flow has no PKCE: `[~]` adds it).
+- [x] SCOPES exactly as `classroom_core.py:45-54` (7 scopes incl. `openid`, `userinfo.email`). **Never fail on scope mismatch**: Google returns `classroom.coursework.me.readonly` as `classroom.student-submissions.me.readonly` (§6.2; Python sets `OAUTHLIB_RELAX_TOKEN_SCOPE`, line 40).
+- [ ] Credentials file lookup: `%APPDATA%\ClassroomSync\credentials.json` first, then one bundled in the exe (`client_secrets_path`, line 141). Rust: bundle via `include_bytes!` only if `credentials.json` sits next to `build.bat` at build time (same rule as Python). **P1:** `%APPDATA%` lookup done; the bundled copy comes with the exe in Phase 4.
+- [~] Token: load `token-v2.json`, refresh if expired, refresh failure → interactive sign-in (or `SetupError("Not signed in.")` when non-interactive). Saved after every connect, `chmod 600` (lines 212-255). **P1:** kept in Windows Credential Manager (`google-oauth.ClassroomSync`), fallback file `token-rs.json`; `token-v2.json` imported once and never rewritten. Tested.
+- [ ] Sign out = delete the token (line 258) + GUI offers to delete all browser profiles (`app.py:495-508`). **P1:** token deletion done (all three copies); the profile-deletion offer is GUI, Phase 3.
+- [x] Account e-mail: OpenID `https://openidconnect.googleapis.com/v1/userinfo` first (works when Drive is blocked), Drive `about.get(fields=user(emailAddress))` as fallback, else `""` (lines 268-279).
 - [~] Token storage: keyring (Windows Credential Manager) with file fallback. On first run, **import** `refresh_token` from `token-v2.json` and **leave that file in place** (rollback to Python keeps working).
 
 ### 1.2 Course listing
-- [ ] `courses.list(studentId=me, courseStates=[ACTIVE] (+ARCHIVED if include_archived), pageSize=100)`, all pages, sorted by `name.lower()` (lines 304-307).
-- [ ] Folder name = course name; ` - <section>` appended **only** when two courses share a name and the course has a section (lines 310-319).
+- [x] `courses.list(studentId=me, courseStates=[ACTIVE] (+ARCHIVED if include_archived), pageSize=100)`, all pages, sorted by `name.lower()` (lines 304-307).
+- [x] Folder name = course name; ` - <section>` appended **only** when two courses share a name and the course has a section (lines 310-319). **P1:** plus bug d10 fix.
 - [ ] GUI list text: `name  ·  section` + `  (archived)` for `courseState == ARCHIVED` (`app.py:415-417`).
 - [ ] Selection stored as **excluded** IDs, so new courses are ticked by default (`app.py:398`, `412`).
 
 ### 1.3 Posts, layout, dates
-- [ ] Per course: `courseWorkMaterials.list` → `Materials`, `courseWork.list` → `Assignments`, `announcements.list` → `Announcements` (only with the option). All pages, `pageSize=100` (lines 672-691).
-- [ ] Per section: an `HttpError` logs `  ! couldn't list <materials|assignments|announcements> (<code>)` and goes on (line 687). Logs `  <Folder>: <n>` (line 690).
-- [ ] Items sorted by `creationTime` string within each section, then processed in order: Materials, Assignments, Announcements (line 689). Note: sorting needs the whole course's list, so "stream" = per course, never across courses.
-- [ ] Item folder `YYYY-MM-DD <sanitized title>` (local date of `creationTime`), or just the title with `date_prefix` off (lines 718-729).
-- [ ] Item folders **reused by item ID** from the manifest (rename or prefix toggle → no duplicates) (line 719).
-- [ ] Duplicate target names within one run → ` (2)`, ` (3)` … before the extension (`_unique`, lines 529-537).
-- [ ] Announcement title = first line of `text`, max 60 chars, "Announcement" if empty (line 714; see bug 3d-1).
-- [ ] Item folder mtime = `creationTime` (line 755); `_info.md` mtime = `creationTime` (line 846).
-- [ ] Progress = `(course_index + item_index/items) / courses`, label `"<course> — <item title>"`; `1.0, "Done"` at the end (lines 606-610, 707).
-- [ ] Manifest saved after every course and in `finally` (lines 609, 614).
-- [ ] `=== <course> ===` and `  • <item folder name>` log lines (lines 604, 734).
+- [x] Per course: `courseWorkMaterials.list` → `Materials`, `courseWork.list` → `Assignments`, `announcements.list` → `Announcements` (only with the option). All pages, `pageSize=100` (lines 672-691).
+- [x] Per section: an `HttpError` logs `  ! couldn't list <materials|assignments|announcements> (<code>)` and goes on (line 687). Logs `  <Folder>: <n>` (line 690).
+- [x] Items sorted by `creationTime` string within each section, then processed in order: Materials, Assignments, Announcements (line 689). Note: sorting needs the whole course's list, so "stream" = per course, never across courses.
+- [x] Item folder `YYYY-MM-DD <sanitized title>` (local date of `creationTime`), or just the title with `date_prefix` off (lines 718-729).
+- [x] Item folders **reused by item ID** from the manifest (rename or prefix toggle → no duplicates) (line 719).
+- [x] Duplicate target names within one run → ` (2)`, ` (3)` … before the extension (`_unique`, lines 529-537).
+- [x] Announcement title = first line of `text`, max 60 chars, "Announcement" if empty (line 714; see bug 3d-1). **P1:** bug d1 fixed.
+- [x] Item folder mtime = `creationTime` (line 755); `_info.md` mtime = `creationTime` (line 846).
+- [x] Progress = `(course_index + item_index/items) / courses`, label `"<course> — <item title>"`; `1.0, "Done"` at the end (lines 606-610, 707).
+- [x] Manifest saved after every course and in `finally` (lines 609, 614).
+- [x] `=== <course> ===` and `  • <item folder name>` log lines (lines 604, 734).
 
 ### 1.4 `_info.md` (byte-exact, LF, UTF-8; rewritten only if the content changed, lines 823-846)
 ```
@@ -73,27 +90,27 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 - [<title>](<url>)                     (one per link)
 <"## My submission" block, §1.5>
 ```
-- [ ] Link titles: `YouTube: <title>`, `<link title or url>`, `Form: <title>`, `<Drive title> (open online)` (lines 747-769).
-- [ ] Number formatting: `Points` prints Python `str(maxPoints)` (`10`, or `10.5`); the grade uses `:g` (`9.5 / 10`). The Rust port must match these exactly (golden test).
+- [x] Link titles: `YouTube: <title>`, `<link title or url>`, `Form: <title>`, `<Drive title> (open online)` (lines 747-769).
+- [x] Number formatting: `Points` prints Python `str(maxPoints)` (`10`, or `10.5`); the grade uses `:g` (`9.5 / 10`). The Rust port must match these exactly (golden test).
 
 ### 1.5 My turned-in work (§5.8, added 2026-12-05)
-- [ ] One `courseWork.studentSubmissions.list(courseId, courseWorkId="-", userId="me")` per course, all pages, only if the course has assignments and the option is on. Matched by `courseWorkId`. Error → `  ! couldn't list my submissions (<code>)` (lines 693-700).
-- [ ] TURNED_IN / RETURNED → `<assignment>\Turned in\`; others → only with drafts, into `Turned in\_not turned in yet\` (lines 774-777).
-- [ ] `stamp` = submission `updateTime`; `when` (mtime) = latest TURNED_IN `stateTimestamp` in `submissionHistory`, else `updateTime` (lines 778-782).
-- [ ] Real file names (`_file_name`: sanitize, cut a long name **before** the extension, lines 539-544); extension added only when the title has none or for a Docs export (line 1057).
-- [ ] Everything already in the destination folder is registered as taken → old copies never overwritten (`main (2).cpp`) (line 799).
-- [ ] `## My submission` lines (lines 784-820): State, Turned in (local, only while turned in), Late, `Grade: g / maxPoints:g`, Open my submission, My answer (short answer / multiple choice), "Files in this submission:" with paths relative to the assignment folder, titles, or `[title (open online)](link)`.
-- [ ] Submission attachments: `driveFile` is **not** double-wrapped; video key `youTubeVideo` (materials: `youtubeVideo`) (line 760).
-- [ ] Logs `    ↑ my file: <name>`; stats `submitted`.
+- [x] One `courseWork.studentSubmissions.list(courseId, courseWorkId="-", userId="me")` per course, all pages, only if the course has assignments and the option is on. Matched by `courseWorkId`. Error → `  ! couldn't list my submissions (<code>)` (lines 693-700).
+- [x] TURNED_IN / RETURNED → `<assignment>\Turned in\`; others → only with drafts, into `Turned in\_not turned in yet\` (lines 774-777).
+- [x] `stamp` = submission `updateTime`; `when` (mtime) = latest TURNED_IN `stateTimestamp` in `submissionHistory`, else `updateTime` (lines 778-782).
+- [x] Real file names (`_file_name`: sanitize, cut a long name **before** the extension, lines 539-544); extension added only when the title has none or for a Docs export (line 1057).
+- [x] Everything already in the destination folder is registered as taken → old copies never overwritten (`main (2).cpp`) (line 799).
+- [x] `## My submission` lines (lines 784-820): State, Turned in (local, only while turned in), Late, `Grade: g / maxPoints:g`, Open my submission, My answer (short answer / multiple choice), "Files in this submission:" with paths relative to the assignment folder, titles, or `[title (open online)](link)`.
+- [x] Submission attachments: `driveFile` is **not** double-wrapped; video key `youTubeVideo` (materials: `youtubeVideo`) (line 760).
+- [x] Logs `    ↑ my file: <name>`; stats `submitted`.
 
 ### 1.6 API download mode (`_download`, lines 849-928)
-- [ ] `files.get(fileId, supportsAllDrives, fields=id,name,mimeType,modifiedTime,shortcutDetails)`.
-- [ ] Shortcut → follow `targetId`; folder → recurse with `files.list(q="'<id>' in parents and trashed = false", fields=nextPageToken, files(id), supportsAllDrives, includeItemsFromAllDrives)` into a sub-folder (lines 867-871, 1072-1082).
-- [ ] Google-native export per `EXPORTS` (office: docx/xlsx/pptx, drawing → pdf; pdf: everything → pdf); ext appended if missing; other `google-apps.*` → link (lines 62-78, 874-880).
-- [ ] Binary via `alt=media`, streamed to `<name>.part`, then renamed; Stop checked per chunk (lines 902-911).
-- [ ] Unchanged if `modifiedTime` equal (or, for my files, submission `updateTime` equal) (line 891).
-- [ ] Errors: `    ! <title>: <code> <reason>`, plus `      → <explanation>` once per new reason; download error 403 → `download disabled by the teacher` (lines 857-864, 915-921).
-- [ ] mtime = `when` or Drive `modifiedTime`. Manifest `{path, modifiedTime[, itemUpdateTime]}`.
+- [x] `files.get(fileId, supportsAllDrives, fields=id,name,mimeType,modifiedTime,shortcutDetails)`.
+- [x] Shortcut → follow `targetId`; folder → recurse with `files.list(q="'<id>' in parents and trashed = false", fields=nextPageToken, files(id), supportsAllDrives, includeItemsFromAllDrives)` into a sub-folder (lines 867-871, 1072-1082).
+- [x] Google-native export per `EXPORTS` (office: docx/xlsx/pptx, drawing → pdf; pdf: everything → pdf); ext appended if missing; other `google-apps.*` → link (lines 62-78, 874-880).
+- [x] Binary via `alt=media`, streamed to `<name>.part`, then renamed; Stop checked per chunk (lines 902-911).
+- [x] Unchanged if `modifiedTime` equal (or, for my files, submission `updateTime` equal) (line 891).
+- [x] Errors: `    ! <title>: <code> <reason>`, plus `      → <explanation>` once per new reason; download error 403 → `download disabled by the teacher` (lines 857-864, 915-921).
+- [x] mtime = `when` or Drive `modifiedTime`. Manifest `{path, modifiedTime[, itemUpdateTime]}`.
 
 ### 1.7 Built-in browser mode `chromium` (CDP, `cdp_browser.py`)
 - [ ] Discovery order (lines 184-195): `CLASSROOM_SYNC_BROWSER_PATH`, `browser_path` setting (each only if the file exists; Firefox family refused with the exact message at line 179), then Windows `App Paths` HKCU→HKLM for msedge/chrome/brave/chromium/vivaldi, then `<ProgramFiles|ProgramFiles(x86)|LOCALAPPDATA>\<vendor>\Application\<exe>`; Linux `which` list with non-sandboxed first; macOS `/Applications`. Every candidate must exist. `NoBrowser` with per-OS hints (lines 45-56).
@@ -107,21 +124,21 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 - [ ] `is_signed_in()`: `classroom.google.com` must **stay** on that host (lines 420-423).
 - [ ] `resolve(url)`: URL after redirects (second look for Docs behind bare Drive links, lines 660-670).
 - [ ] `fetch(url, start, end)`: `FETCH_JS` in a tab parked on `<origin>/robots.txt` (one per origin, per session); per-piece timeout max(600, start timeout) s; base64 bytes (lines 425-448).
-- [ ] Syncer side: lazy start on the first file to fetch; logs `  Starting <Name> (hidden): <exe>` + the snap warning; `is_signed_in()` once per session; `download_engine.prune()` once per session; **closed in `finally`** (lines 611-613, 630-644).
+- [x] Syncer side: lazy start on the first file to fetch; logs `  Starting <Name> (hidden): <exe>` + the snap warning; `is_signed_in()` once per session; `download_engine.prune()` once per session; **closed in `finally`** (lines 611-613, 630-644).
 - [~] Kill guarantee: Python uses `atexit` (a hard kill leaves the browser behind, CLAUDE.md §8). Rust: a Drop guard **plus a Windows Job Object with `KILL_ON_JOB_CLOSE`**, so even Task Manager → End task kills the browser.
-- [ ] Parallel prefetch (`CLASSROOM_SYNC_BROWSER_PARALLEL` 1–4, default 1): a course's new **material** files, one fetch per Drive file ID, results keyed by manifest key (lines 947-975).
-- [ ] Auto mode fallback order: Drive precheck (`about.get`) → `DriveBlocked` → chromium if a browser exists (and is signed in, else `NotSignedIn`), else browser mode (D1); `on_mode_switch` → GUI saves `download_method` and shows the one-time explainer (lines 587-595, 617-628; `app.py:613-633`).
-- [ ] The 3-failures-in-a-row abort when nothing has downloaded yet (chromium message at lines 1034-1037). A `Refused` answer doesn't count.
+- [x] Parallel prefetch (`CLASSROOM_SYNC_BROWSER_PARALLEL` 1–4, default 1): a course's new **material** files, one fetch per Drive file ID, results keyed by manifest key (lines 947-975).
+- [~] Auto mode fallback order: Drive precheck (`about.get`) → `DriveBlocked` → chromium if a browser exists (and is signed in, else `NotSignedIn`), else browser mode (D1); `on_mode_switch` → GUI saves `download_method` and shows the one-time explainer (lines 587-595, 617-628; `app.py:613-633`). **P1:** D1, no default-browser fallback; no Chromium browser → `NoBrowser`. Tested.
+- [x] The 3-failures-in-a-row abort when nothing has downloaded yet (chromium message at lines 1034-1037). A `Refused` answer doesn't count.
 
 ### 1.8 Download engine (`download_engine.py`)
-- [ ] Probe bytes `0..piece-1`, follow `next` (≤3, `same_site`), `error`/401/403/404/410 → `Refused`, non-206 → None (fallback to a plain browser download).
-- [ ] 2 MB pieces; N workers take the next missing piece; strict validation (206, exact Content-Range, length, ETag + Last-Modified).
-- [ ] Retries: at once, then 1, 2, 4, 8, 16 s; then fail, the others stop.
-- [ ] Resume: `partial\<fileId>.part` (preallocated) + `<fileId>.json` `{version:1,url,total,validators,piece,done[]}`; a piece is recorded only after fsync; reused only if total, validators and piece match. **Same file format** (a half-finished Python download resumes in Rust).
-- [ ] Token-bucket limiter for the whole sync (KB/s); with a limit, piece = clamp(rate, 64 KB, 2 MB).
-- [ ] Logs `    resuming at N% (x MB of y MB)` and, for files ≥ 8 MB, `    ✓ X MB in N s (Y MB/s, k connection(s))`.
-- [ ] `prune()`: delete `partial\*` untouched for 30 days.
-- [ ] Content-Disposition `filename*` (RFC 5987) beats `filename` (`_filename`, lines 106-111).
+- [x] Probe bytes `0..piece-1`, follow `next` (≤3, `same_site`), `error`/401/403/404/410 → `Refused`, non-206 → None (fallback to a plain browser download).
+- [x] 2 MB pieces; N workers take the next missing piece; strict validation (206, exact Content-Range, length, ETag + Last-Modified).
+- [x] Retries: at once, then 1, 2, 4, 8, 16 s; then fail, the others stop.
+- [x] Resume: `partial\<fileId>.part` (preallocated) + `<fileId>.json` `{version:1,url,total,validators,piece,done[]}`; a piece is recorded only after fsync; reused only if total, validators and piece match. **Same file format** (a half-finished Python download resumes in Rust).
+- [x] Token-bucket limiter for the whole sync (KB/s); with a limit, piece = clamp(rate, 64 KB, 2 MB).
+- [x] Logs `    resuming at N% (x MB of y MB)` and, for files ≥ 8 MB, `    ✓ X MB in N s (Y MB/s, k connection(s))`.
+- [x] `prune()`: delete `partial\*` untouched for 30 days.
+- [x] Content-Disposition `filename*` (RFC 5987) beats `filename` (`_filename`, lines 106-111).
 - [~] Memory: Python holds a whole 2 MB piece as base64 plus decoded bytes. Rust: the same per piece (a CDP protocol limit) but a fixed write buffer, and never a whole file.
 
 ### 1.9 Legacy default-browser mode (`browser`)
@@ -132,17 +149,17 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 2. `[\x00-\x1f]` → space; then `\s+` (Python Unicode whitespace) → one space; strip.
 3. Cut to `max_len` **code points** (not bytes), `rstrip(". ")`, empty → `untitled`.
 4. Windows: if `name.split(".")[0].upper()` ∈ {CON, PRN, AUX, NUL, COM1-9, LPT1-9} → prefix `_`.
-- [ ] `Syncer._name`: cap 80 on Windows names, else 120 (line 516). `_file_name` (my files): cut the stem to `cap - len(ext)` when the ext is 1–16 chars.
-- [ ] Teacher file name = **Classroom title** + downloaded extension when it differs (Docs titles have none); a file Classroom gave no title (title = ID) takes the downloaded file's own name (lines 1051-1058).
-- [ ] Unit table: the same inputs through Python `sanitize()` and Rust, compared (Phase 5 golden).
+- [x] `Syncer._name`: cap 80 on Windows names, else 120 (line 516). `_file_name` (my files): cut the stem to `cap - len(ext)` when the ext is 1–16 chars.
+- [x] Teacher file name = **Classroom title** + downloaded extension when it differs (Docs titles have none); a file Classroom gave no title (title = ID) takes the downloaded file's own name (lines 1051-1058).
+- [x] Unit table: the same inputs through Python `sanitize()` and Rust, compared (Phase 5 golden). **P1:** `crates/core/tests/sanitize_table.json`, 180 rows from Python 3.13.
 
 ### 1.11 Manifest — see §2.2.
 
 ### 1.12 Failed-file memory (`_browser_skip`, lines 930-945; `_download_browser` 1020-1049)
-- [ ] `failed[key] = stamp`, `failed_at[key] = unix time` on failure; skip while the stamp is unchanged **and** under 24 h (`RETRY_FAILED_AFTER`); a missing `failed_at` (older builds) → retry now; my own files → only when the submission changes.
-- [ ] A network error that outlasts the engine's retries is **not** recorded (it resumes next sync) and logs `… (continues next sync)`.
-- [ ] Success clears `failed`/`failed_at` for the key. Skip log text at lines 994-996.
-- [ ] API mode doesn't record failures (unchanged behaviour; documented limitation).
+- [x] `failed[key] = stamp`, `failed_at[key] = unix time` on failure; skip while the stamp is unchanged **and** under 24 h (`RETRY_FAILED_AFTER`); a missing `failed_at` (older builds) → retry now; my own files → only when the submission changes. **P1:** bug d9 fixed (failure presence, not stamp).
+- [x] A network error that outlasts the engine's retries is **not** recorded (it resumes next sync) and logs `… (continues next sync)`.
+- [x] Success clears `failed`/`failed_at` for the key. Skip log text at lines 994-996.
+- [x] API mode doesn't record failures (unchanged behaviour; documented limitation).
 
 ### 1.13 GUI screens and controls (`app.py`)
 - [ ] Window title "Classroom Sync", 920 × min(830, screen−80), min 740×600, icon `app.ico`.
@@ -162,14 +179,14 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 `sync_on_open` (false), `download_method` (auto), `browser_path` (""), `signed_in_browser` (""), `connections` (4),
 `speed_limit` (0), `include_submissions` (true), `include_drafts` (false), `downloads_dir` ("", D1),
 `excluded_courses` ([]). **NEW:** `theme` ("system").
-- [ ] Migration: no `download_method` + `browser_mode: true` → `browser` (then → `chromium` if D1); `edge` → `chromium`. Unknown and old keys (`browser_mode`) are **kept** in the file and ignored. Saved as indented JSON on every change.
+- [ ] Migration: no `download_method` + `browser_mode: true` → `browser` (then → `chromium` if D1); `edge` → `chromium`. Unknown and old keys (`browser_mode`) are **kept** in the file and ignored. Saved as indented JSON on every change. **P1:** `edge`/`browser` → `chromium` done in the Syncer (`mode_alias`); settings file itself is Phase 3.
 - The real file today: `download_method: chromium`, `connections: 16`, `include_archived: true`, `browser_mode: true` (legacy), no submission keys yet (defaults apply).
 
 ### 1.15 Environment variables (`.env.example`, CLAUDE.md §5.6)
 `CLASSROOM_SYNC_MODE`, `_BROWSER_PATH`, `_HEADLESS` (0 shows the window), `_BROWSER_TIMEOUT` (180), `_BROWSER_MAX_TIME` (3600),
 `_BROWSER_PARALLEL` (1, clamp 1–4), `_CONNECTIONS` (clamp 1–16), `_SPEED_LIMIT` (KB/s), `_SUBMISSIONS`, `_DRAFTS`,
 `_TEST_REAL_BROWSER` (tests).
-- [ ] Numbers parsed like `env_number` (`float`, empty or junk → the setting/default). `MODE` lower-cased and trimmed; unknown → SetupError listing the modes.
+- [x] Numbers parsed like `env_number` (`float`, empty or junk → the setting/default). `MODE` lower-cased and trimmed; unknown → SetupError listing the modes.
 - [~] **NEW** `.env` loading (D2), with real env winning.
 
 ### 1.16 Log file
@@ -187,7 +204,7 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 - [ ] Every user-visible string ported verbatim (Appendix A). `SetupError` → warning dialog (`--auto`: log + close); `NotSignedIn` → offer the sign-in window; other errors → "Something went wrong — see the log below." + `ERROR: <Type>: <msg>`.
 
 ### 1.20 CLI (`classroom_core.py:1087-1109`)
-- [ ] Flags: `-o/--output PATH`, `-c/--course TEXT` (repeatable, case-insensitive substring), `--export office|pdf`, `--announcements`, `--include-archived`, `--no-date-prefix`, `--dry-run`. Mode from `CLASSROOM_SYNC_MODE` (default auto). Interactive sign-in. Prints the stats dict; `SetupError` → message + exit 1.
+- [x] Flags: `-o/--output PATH`, `-c/--course TEXT` (repeatable, case-insensitive substring), `--export office|pdf`, `--announcements`, `--include-archived`, `--no-date-prefix`, `--dry-run`. Mode from `CLASSROOM_SYNC_MODE` (default auto). Interactive sign-in. Prints the stats dict; `SetupError` → message + exit 1. **P1:** `cli/` crate, `classroom-sync.exe`.
 
 ### 1.21 Theme — **NEW** (requested 2026-12-05)
 - [ ] Setting `theme`: `system` (default) \| `light` \| `dark`; Options combobox "Theme: System / Light / Dark", applied live.

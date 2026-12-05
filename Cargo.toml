@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "cli"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+opt-level = 3
+panic = "unwind" # the browser-kill guard must run
