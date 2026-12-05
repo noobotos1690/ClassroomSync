@@ -18,14 +18,15 @@ app moved unchanged to `legacy-python/` and stays the shipped app until Phase 5 
 |---|---|
 | `Cargo.toml` | Workspace (edition 2024). Release profile: fat LTO, 1 codegen unit, strip. |
 | `crates/core` | Lib `classroom_core`, no GUI: `auth` (loopback OAuth + PKCE, token store), `google` (REST with `fields=` masks, paging, serde types), `manifest`, `naming` (Python-exact `sanitize`, pathlib/ntpath helpers, `:g`), `paths` (`config_dir`, Desktop, `.env`), `engine` (segmented resumable downloads), `sync` (the `Syncer`, all modes, `Browser`/`BrowserProvider` traits). |
-| `crates/cdp` | Phase 2: the built-in browser over CDP, implementing `sync::BrowserProvider`. |
+| `crates/cdp` | The built-in browser (lib `cdp`): discovery (`find_browser_in` takes a fake `Os` in tests), `open_sign_in`, `Session` (hidden browser over a CDP websocket, `tungstenite`), `Cdp` = the `BrowserProvider`. |
 | `app/` | Phase 3: Slint GUI. |
 | `cli/` | `classroom-sync.exe`, the Python CLI's flags. |
 | `legacy-python/` | The Python app, its tests and `build.bat` (CRLF). |
 
 ### Commands (Git Bash or PowerShell, in this folder)
 ```
-cargo test --workspace                       # ~45 tests, fakes only
+cargo test --workspace                       # ~65 tests, fakes only
+CLASSROOM_SYNC_TEST_REAL_BROWSER=1 cargo test -p classroom-cdp --test cdp real_browser   # + real headless browser, local server
 cargo clippy --workspace --all-targets
 cargo build -p classroom-sync-cli --release  # target/release/classroom-sync.exe
 cd legacy-python && ../.build-venv/Scripts/python.exe -m unittest discover -s tests   # Python suite
@@ -49,6 +50,16 @@ Hash `.classroom-sync.json` before and after. On 2026-12-05 it gave 109 unchange
 - Tests that touch env vars or `%APPDATA%` hold a per-file `LOCK` and point `APPDATA` at a temp dir.
   They use `TokenStore::file_only()`, never the real keyring.
 - Shortcut: on Linux the token is a file only (no Secret Service); fine for a Windows app.
+- `_info.md` is written with **CRLF on Windows** and compared with universal newlines, exactly like
+  Python's `write_text`/`read_text`. LF would make the first Rust sync rewrite every `_info.md`.
+- CDP: one websocket, a reader thread plus a writer clone of the same TcpStream (`WebSocket::from_raw_socket`).
+  The connection sends no Origin header and the browser gets no `--remote-allow-origins`.
+- The hidden browser gets `session::LEAN_FLAGS` (generic Chromium switches that cut RAM); the sign-in
+  window gets none, because both share the profile.
+- Windows: the browser runs in a Job Object with KILL_ON_JOB_CLOSE, so killing the app kills the browser
+  (verified with Task Manager-style `Stop-Process -Force`). `Drop for Session` still closes it politely first.
+- Testing "profile in use": Rust opens files with FILE_SHARE_DELETE by default, Chromium doesn't. A test
+  that holds the lockfile must use `share_mode(READ | WRITE)`.
 
 ---
 
@@ -629,7 +640,8 @@ When changing either `account_email`'s signature or `Syncer`'s constructor, upda
 | Classroom listing (12 courses, materials, assignments, `_info.md`, folder tree) | ✅ works on real data |
 | Drive API downloads | ❌ blocked by the EWU admin (`domainPolicy`), so API mode is not usable for this account |
 | Browser mode (default browser) | ✅ passes simulated tests; ⏳ not verified on the real machine. Now only a last resort. |
-| Rust v2, Phase 1 (core + CLI) | ✅ 44 tests; ✅ real-account `--dry-run` on 2026-12-05 (109 unchanged, manifest untouched); ⏳ no real download yet (needs Phase 2 CDP) |
+| Rust v2, Phase 1 (core + CLI) | ✅ 44 tests; ✅ real-account `--dry-run` on 2026-12-05 (109 unchanged, manifest untouched) |
+| Rust v2, Phase 2 (built-in browser) | ✅ 20 fake-CDP/discovery tests + real headless Brave; ✅ real sync of one course into a scratch folder (12 files byte-identical to Python's); ✅ hard kill leaves no browser; ⏳ not yet run on the real `O:\Desktop\Classroom` |
 | Built-in browser mode (`chromium`) | ✅ first real sync with the EWU account (2026-12-04): 259 new, 9 failed (§6.10, fixed since); ✅ fake-CDP, fake-OS discovery, engine + GUI tests; ✅ real headless **Brave 158** against a local server; ⏳ Linux snap/flatpak and macOS untested |
 | Download engine (§5.7) | ✅ fake and real-browser (local server) tests; ⏳ **not yet run against real Drive** (206 answers to the in-page fetch, the 9 retried files) |
 | My turned-in work (§5.8) + per-post manifest keys (§6.11), 2026-12-05 | ✅ fake API/chromium + GUI tests on Windows 10; ⏳ **not yet run against the real EWU account** (real `studentSubmissions` shape, downloading my own files through the built-in browser, migration of the real manifest) |

@@ -157,7 +157,8 @@ pub fn filename(disposition: &str) -> String {
     String::new()
 }
 
-fn host_of(url: &str) -> Option<(String, String)> {
+/// (scheme, host), both lower-cased; None for a URL without "scheme://host".
+pub fn host_of(url: &str) -> Option<(String, String)> {
     let (scheme, rest) = url.split_once("://")?;
     let auth = rest.split(['/', '?', '#']).next()?;
     let host = auth.rsplit('@').next()?;

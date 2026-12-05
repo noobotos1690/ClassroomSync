@@ -470,7 +470,7 @@ impl T {
         std::fs::read(self.root.join(rel)).unwrap()
     }
     fn text(&self, rel: &str) -> String {
-        std::fs::read_to_string(self.root.join(rel)).unwrap()
+        std::fs::read_to_string(self.root.join(rel)).unwrap().replace("\r\n", "\n")
     }
     fn logged(&self, line: &str) -> bool {
         self.logs.lock().unwrap().iter().any(|l| l == line)
@@ -512,6 +512,10 @@ fn api_layout_dates_names_and_second_run() {
     assert_eq!(mtime(&t.root.join(format!("{lab}/Lab sheet.docx"))), parse_time(Some("2026-09-05T07:00:00Z")).timestamp());
     let info = t.text(&format!("{lab}/_info.md"));
     assert!(info.contains("- Points: 10") && info.contains("- Due: 2026-09-1"), "{info}");
+    // byte-identical to the Python app's: CRLF on Windows (write_text), so nothing is rewritten after switching
+    let raw = t.read(&format!("{lab}/_info.md"));
+    let crlf = raw.windows(2).filter(|w| w == b"\r\n").count();
+    assert_eq!(crlf, if cfg!(windows) { info.matches('\n').count() } else { 0 });
     let lec1 = t.text(&format!("{}/Materials/2026-09-01 Lecture 1/_info.md", c()));
     for s in ["Exam key.pdf (open online)", "Form: Quiz", "YouTube: Intro"] {
         assert!(lec1.contains(s), "{lec1}");
@@ -913,7 +917,7 @@ fn fix_d1_whitespace_only_announcement_does_not_crash() {
     let ann = t.root.join(c()).join("Announcements");
     assert!(ann.join("2026-09-02 Announcement").is_dir());
     assert!(ann.join("2026-09-03 Quiz moved").is_dir());
-    let info = std::fs::read_to_string(ann.join("2026-09-03 Quiz moved/_info.md")).unwrap();
+    let info = std::fs::read_to_string(ann.join("2026-09-03 Quiz moved/_info.md")).unwrap().replace("\r\n", "\n");
     assert!(info.contains("## Description\n\nQuiz moved\nto Monday"), "{info}");
 }
 

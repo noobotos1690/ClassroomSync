@@ -104,4 +104,4 @@ target
 elease\classroom-sync.exe --help                # same flags as the Python CLI
 ```
 
-The command-line version uses the same settings folder, sign-in and `Classroom` folder as the app. The first run moves your sign-in into Windows Credential Manager, so you don't sign in again. It has no built-in browser yet, so on a university account run it with `--dry-run` only. The GUI comes in a later phase.
+The command-line version uses the same settings folder, sign-in, built-in browser profile and `Classroom` folder as the app. The first run moves your sign-in into Windows Credential Manager, so you don't sign in again. For a university account, sign in to Google for downloads once in the Python app first. Add `--dry-run` to see what it would download without changing anything. The GUI comes in a later phase.

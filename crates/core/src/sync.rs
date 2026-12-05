@@ -1143,8 +1143,10 @@ fn write_info(item_dir: &Path, item: &Item, kind: &str, title: &str, links: &[(S
     lines.extend(mine.iter().cloned());
     let content = lines.join("\n") + "\n";
     let info = item_dir.join("_info.md");
-    if std::fs::read_to_string(&info).ok().as_deref() != Some(content.as_str()) {
-        std::fs::write(&info, content)?;
+    // Python's read_text/write_text: universal newlines in, the platform's newline out (CRLF on Windows)
+    let old = std::fs::read_to_string(&info).ok().map(|t| t.replace("\r\n", "\n").replace('\r', "\n"));
+    if old.as_deref() != Some(content.as_str()) {
+        std::fs::write(&info, if cfg!(windows) { content.replace('\n', "\r\n") } else { content })?;
     }
     set_mtime(&info, created);
     Ok(())

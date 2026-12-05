@@ -19,13 +19,14 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 |---|---|
 | 0 Audit | done (cf8e8bb) |
 | 1 Core + CLI | done: `crates/core` (auth, REST client, manifest, naming, download engine, Syncer) + `cli/`. 44 Rust tests. Real-account `--dry-run` (chromium): 109 unchanged, 1 new (the MKT post sharing a file, bug a), manifest byte-identical. |
-| 2 CDP | next: `crates/cdp`, implements `sync::BrowserProvider` / `sync::Browser`. All of §1.7 except the Syncer-side items. |
-| 3 GUI | §1.13, 1.14, 1.16, 1.17, 1.18, 1.21. |
+| 2 CDP | done: `crates/cdp` (discovery, hidden session, Job Object). 64 Rust tests + opt-in real-Brave test. Real sync of MKT 7101 into a scratch folder: 12 files in 63 s, all byte-identical to the Python copies; 10/11 `_info.md` byte-identical (the 11th only gains the newer "My submission" section). |
+| 3 GUI | next: §1.13, 1.14, 1.16, 1.17, 1.18, 1.21. |
 | 4 Packaging | bundled `credentials.json`, icon, `build.bat`. |
 | 5 Tests + numbers | golden Python-vs-Rust run, §5 measurements. |
 
 Phase 1 bug fixes (§3) with tests in `crates/core/tests/sync.rs`: a (migration, ported), b, c, d1, d2, d9, d10.
 d3 (atomic replace, cross-drive safe) is exercised by the changed-post tests.
+Phase 2: d7 fixed (Job Object, verified by a hard kill).
 d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
 
 ---
@@ -72,7 +73,7 @@ d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
 - [x] Manifest saved after every course and in `finally` (lines 609, 614).
 - [x] `=== <course> ===` and `  • <item folder name>` log lines (lines 604, 734).
 
-### 1.4 `_info.md` (byte-exact, LF, UTF-8; rewritten only if the content changed, lines 823-846)
+### 1.4 `_info.md` (byte-exact, UTF-8, **CRLF on Windows** (Python `write_text`; found in Phase 2), compared with universal newlines; rewritten only if the content changed, lines 823-846)
 ```
 # <title>
 
@@ -113,19 +114,19 @@ d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
 - [x] mtime = `when` or Drive `modifiedTime`. Manifest `{path, modifiedTime[, itemUpdateTime]}`.
 
 ### 1.7 Built-in browser mode `chromium` (CDP, `cdp_browser.py`)
-- [ ] Discovery order (lines 184-195): `CLASSROOM_SYNC_BROWSER_PATH`, `browser_path` setting (each only if the file exists; Firefox family refused with the exact message at line 179), then Windows `App Paths` HKCU→HKLM for msedge/chrome/brave/chromium/vivaldi, then `<ProgramFiles|ProgramFiles(x86)|LOCALAPPDATA>\<vendor>\Application\<exe>`; Linux `which` list with non-sandboxed first; macOS `/Applications`. Every candidate must exist. `NoBrowser` with per-OS hints (lines 45-56).
-- [ ] `browser_name()` (edge/chrome/brave/chromium/vivaldi/exe stem), `sandboxed()` (snap/flatpak, `#!` wrappers).
-- [ ] Profile per browser: `%APPDATA%\ClassroomSync\browser-profile\<name>` (line 201).
-- [ ] Sign-in window: plain launch `--user-data-dir=<profile> --no-first-run --no-default-browser-check https://accounts.google.com/ServiceLogin?continue=https://classroom.google.com` (lines 204-209). **No debugging flags.**
-- [ ] Session start (lines 242-285): refuse if `<profile>\lockfile` can't be deleted ("The Classroom Sync browser window is still open (or still syncing). Close it, then try again."); delete `DevToolsActivePort`; wipe the staging dir `%APPDATA%\ClassroomSync\browser-downloads`; launch with `--remote-debugging-port=0 --disable-extensions [--headless=new] about:blank`; read the port and path from `DevToolsActivePort` (30 s, early-exit message); WebSocket **without an Origin header**; `Browser.setDownloadBehavior{allowAndName, staging, eventsEnabled}`; headless UA from `Browser.getVersion` with `HeadlessChrome`→`Chrome`, set per tab.
-- [~] Extra RAM-saving flags (**NEW**, brief): `--disable-gpu --disable-background-networking --disable-features=Translate,MediaRouter,OptimizationHints`. Sync session only, never the sign-in window. The Python test `test_only_generic_chromium_flags` gets updated to the new set.
-- [ ] Tab: `Target.createTarget(about:blank)` → `attachToTarget(flatten)` → UA override → `Page.enable` → `Page.navigate` (lines 374-389).
-- [ ] `download(url)` (lines 450-498): wait for `downloadWillBegin` with `frameId == targetId`, or the tab's `loadEventFired`. A page on `accounts.google.com` → `NotSignedIn`. Otherwise read `PAGE_STATE`: follow `next` (≤3 hops, same site); `error` → `Refused(text)`; status ≥400 → `Refused("HTTP n (<title>)")`; no download within `CLASSROOM_SYNC_BROWSER_TIMEOUT` (180) → None. Then wait for `downloadProgress` completed/canceled (≤ `CLASSROOM_SYNC_BROWSER_MAX_TIME` 3600). Stop → `cancelDownload` + `SyncCancelled`. The tab is always closed.
-- [ ] `is_signed_in()`: `classroom.google.com` must **stay** on that host (lines 420-423).
-- [ ] `resolve(url)`: URL after redirects (second look for Docs behind bare Drive links, lines 660-670).
-- [ ] `fetch(url, start, end)`: `FETCH_JS` in a tab parked on `<origin>/robots.txt` (one per origin, per session); per-piece timeout max(600, start timeout) s; base64 bytes (lines 425-448).
+- [x] Discovery order (lines 184-195): `CLASSROOM_SYNC_BROWSER_PATH`, `browser_path` setting (each only if the file exists; Firefox family refused with the exact message at line 179), then Windows `App Paths` HKCU→HKLM for msedge/chrome/brave/chromium/vivaldi, then `<ProgramFiles|ProgramFiles(x86)|LOCALAPPDATA>\<vendor>\Application\<exe>`; Linux `which` list with non-sandboxed first; macOS `/Applications`. Every candidate must exist. `NoBrowser` with per-OS hints (lines 45-56). **P2:** fake-OS tests (Windows registry/dirs, Linux snap ordering, macOS, explicit paths, Firefox refused).
+- [x] `browser_name()` (edge/chrome/brave/chromium/vivaldi/exe stem), `sandboxed()` (snap/flatpak, `#!` wrappers).
+- [x] Profile per browser: `%APPDATA%\ClassroomSync\browser-profile\<name>` (line 201).
+- [ ] Sign-in window: plain launch `--user-data-dir=<profile> --no-first-run --no-default-browser-check https://accounts.google.com/ServiceLogin?continue=https://classroom.google.com` (lines 204-209). **No debugging flags.** **P2:** ported (`cdp::open_sign_in`); not auto-tested (it opens a real window); wired up with the GUI in Phase 3.
+- [x] Session start (lines 242-285): refuse if `<profile>\lockfile` can't be deleted ("The Classroom Sync browser window is still open (or still syncing). Close it, then try again."); delete `DevToolsActivePort`; wipe the staging dir `%APPDATA%\ClassroomSync\browser-downloads`; launch with `--remote-debugging-port=0 --disable-extensions [--headless=new] about:blank`; read the port and path from `DevToolsActivePort` (30 s, early-exit message); WebSocket **without an Origin header**; `Browser.setDownloadBehavior{allowAndName, staging, eventsEnabled}`; headless UA from `Browser.getVersion` with `HeadlessChrome`→`Chrome`, set per tab. **P2:** fake CDP + real headless Brave (busy profile refused, Origin-less connect).
+- [~] Extra RAM-saving flags (**NEW**, brief): `--disable-gpu --disable-background-networking --disable-features=Translate,MediaRouter,OptimizationHints`. Sync session only, never the sign-in window. The Python test `test_only_generic_chromium_flags` gets updated to the new set. **P2:** done, plus `--disable-component-update --disable-default-apps --disable-sync --renderer-process-limit=2 --blink-settings=imagesEnabled=false` (`session::LEAN_FLAGS`). RAM numbers come in Phase 5.
+- [x] Tab: `Target.createTarget(about:blank)` → `attachToTarget(flatten)` → UA override → `Page.enable` → `Page.navigate` (lines 374-389).
+- [x] `download(url)` (lines 450-498): wait for `downloadWillBegin` with `frameId == targetId`, or the tab's `loadEventFired`. A page on `accounts.google.com` → `NotSignedIn`. Otherwise read `PAGE_STATE`: follow `next` (≤3 hops, same site); `error` → `Refused(text)`; status ≥400 → `Refused("HTTP n (<title>)")`; no download within `CLASSROOM_SYNC_BROWSER_TIMEOUT` (180) → None. Then wait for `downloadProgress` completed/canceled (≤ `CLASSROOM_SYNC_BROWSER_MAX_TIME` 3600). Stop → `cancelDownload` + `SyncCancelled`. The tab is always closed. **P2:** fake CDP (error pages, virus form, sign-in redirect, Stop → cancelDownload, 8 parallel) + real Brave.
+- [x] `is_signed_in()`: `classroom.google.com` must **stay** on that host (lines 420-423).
+- [x] `resolve(url)`: URL after redirects (second look for Docs behind bare Drive links, lines 660-670).
+- [x] `fetch(url, start, end)`: `FETCH_JS` in a tab parked on `<origin>/robots.txt` (one per origin, per session); per-piece timeout max(600, start timeout) s; base64 bytes (lines 425-448). **P2:** one tab per origin (fake), 5 MB over 4 connections behind the warning form (real Brave).
 - [x] Syncer side: lazy start on the first file to fetch; logs `  Starting <Name> (hidden): <exe>` + the snap warning; `is_signed_in()` once per session; `download_engine.prune()` once per session; **closed in `finally`** (lines 611-613, 630-644).
-- [~] Kill guarantee: Python uses `atexit` (a hard kill leaves the browser behind, CLAUDE.md §8). Rust: a Drop guard **plus a Windows Job Object with `KILL_ON_JOB_CLOSE`**, so even Task Manager → End task kills the browser.
+- [~] Kill guarantee: Python uses `atexit` (a hard kill leaves the browser behind, CLAUDE.md §8). Rust: a Drop guard **plus a Windows Job Object with `KILL_ON_JOB_CLOSE`**, so even Task Manager → End task kills the browser. **P2:** done. Verified on the real machine: hard-killing `classroom-sync.exe` mid-sync took its 2 Brave processes down within 3 s.
 - [x] Parallel prefetch (`CLASSROOM_SYNC_BROWSER_PARALLEL` 1–4, default 1): a course's new **material** files, one fetch per Drive file ID, results keyed by manifest key (lines 947-975).
 - [~] Auto mode fallback order: Drive precheck (`about.get`) → `DriveBlocked` → chromium if a browser exists (and is signed in, else `NotSignedIn`), else browser mode (D1); `on_mode_switch` → GUI saves `download_method` and shows the one-time explainer (lines 587-595, 617-628; `app.py:613-633`). **P1:** D1, no default-browser fallback; no Chromium browser → `NoBrowser`. Tested.
 - [x] The 3-failures-in-a-row abort when nothing has downloaded yet (chromium message at lines 1034-1037). A `Refused` answer doesn't count.

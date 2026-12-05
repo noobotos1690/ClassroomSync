@@ -78,7 +78,7 @@ fn run(a: Args) -> Result<(), Error> {
         ..Options::default()
     };
     let root = a.output.unwrap_or_else(paths::default_output_dir);
-    let stats = Syncer::new(&g, root, o).log(Arc::new(|s| println!("{s}"))).run(&courses)?;
+    let stats = Syncer::new(&g, root, o).log(Arc::new(|s| println!("{s}"))).browser(&cdp::Cdp).run(&courses)?;
     println!("{stats}");
     Ok(())
 }
