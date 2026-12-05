@@ -1,0 +1,10 @@
+.build-venv/
+build/
+dist/
+build.log
+__pycache__/
+*.pyc
+target/
+credentials.json
+token*.json
+.env
