@@ -634,6 +634,10 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let height = win::work_area_height().map_or(830.0, |h| (h - 80.0).min(830.0)); // never off-screen
     let config = paths::config_dir();
+    #[cfg(bundled_credentials)] // Python's order: %APPDATA% copy first, then the one built into the exe
+    if paths::client_secrets_path().is_none() {
+        let _ = std::fs::write(config.join("credentials.json"), include_bytes!(env!("CLASSROOM_SYNC_BUNDLE")));
+    }
     let settings = Settings::load(&config);
     let start_theme = winit_theme(index_of(&THEMES, &settings.str("theme")));
     slint::BackendSelector::new()

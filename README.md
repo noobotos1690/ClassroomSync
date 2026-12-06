@@ -15,7 +15,7 @@ Desktop\Classroom\
             └── Turned in\           ← your own submitted files, with their real names
 ```
 
-> **v2 in progress:** the app is being rewritten in Rust (smaller, less memory). Until it's finished, the app you build and use is still the Python one in `legacy-python\`. Developers: see *Rust version (developers)* at the end.
+> **v2 in progress:** the app is being rewritten in Rust (smaller, less memory). Until it's finished, the app you build and use is still the Python one in `legacy-python\`. Developers: see *Rust version (developers)* at the end. To try the Rust app, double-click **`build.bat`** in this folder (not the one in `legacy-python`): it needs Rust, and it makes `ClassroomSync.exe` on your Desktop plus an installer, `dist\ClassroomSync-Setup.exe`.
 
 ## Build the .exe (once)
 
@@ -103,4 +103,4 @@ cargo build -p classroom-sync-app --release              # target\release\Classr
 target\release\classroom-sync.exe --help                # same flags as the Python CLI
 ```
 
-The command-line version uses the same settings folder, sign-in, built-in browser profile and `Classroom` folder as the app. The first run moves your sign-in into Windows Credential Manager, so you don't sign in again. For a university account, sign in to Google for downloads once in the Python app first. Add `--dry-run` to see what it would download without changing anything. The Rust app (`ClassroomSync.exe`, Phase 3) uses the same files too, and adds a **Theme** option (System, Light, Dark) and a log file, `%APPDATA%\ClassroomSync\sync.log`. Only one copy runs at a time: starting it again brings the open window to the front. An installer (`setup.exe`) comes in Phase 4.
+The command-line version uses the same settings folder, sign-in, built-in browser profile and `Classroom` folder as the app. The first run moves your sign-in into Windows Credential Manager, so you don't sign in again. For a university account, sign in to Google for downloads once in the Python app first. Add `--dry-run` to see what it would download without changing anything. The Rust app (`ClassroomSync.exe`, Phase 3) uses the same files too, and adds a **Theme** option (System, Light, Dark) and a log file, `%APPDATA%\ClassroomSync\sync.log`. Only one copy runs at a time: starting it again brings the open window to the front. `build.bat` (this folder) builds it, copies it to the Desktop and, if Inno Setup 6 is installed (`winget install JRSoftware.InnoSetup`), makes `dist\ClassroomSync-Setup.exe`. The installer needs no admin rights, adds a Start menu entry and an uninstaller, and uninstalling never removes your settings, sign-in or `Classroom` folder. A `credentials.json` next to `build.bat` gets built into both: keep those files to yourself.

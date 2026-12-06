@@ -21,6 +21,8 @@ app moved unchanged to `legacy-python/` and stays the shipped app until Phase 5 
 | `crates/cdp` | The built-in browser (lib `cdp`): discovery (`find_browser_in` takes a fake `Os` in tests), `open_sign_in`, `Session` (hidden browser over a CDP websocket, `tungstenite`), `Cdp` = the `BrowserProvider`. |
 | `app/` | `ClassroomSync.exe`, the window (Slint 1.19, `ui/app.slint`, software renderer, no console). `settings.rs` (Python's settings.json, unknown keys kept), `logfile.rs` (`sync.log`, 1 MB + `.old`), `win.rs` (autostart Run key, `Local\ClassroomSync` mutex, work area), `main.rs` (App, worker thread → `slint::invoke_from_event_loop`, `--auto`). |
 | `cli/` | `classroom-sync.exe`, the Python CLI's flags. |
+| `build.bat` | **CRLF.** Rust build for the user: closes a running copy, `cargo build --release -p classroom-sync-app` (log in `build.log`), Inno Setup → `dist\ClassroomSync-Setup.exe` (skipped with a hint if ISCC is missing), copies the exe to the Desktop (fails loudly). `credentials.json` next to it → `CLASSROOM_SYNC_BUNDLE` → built in. |
+| `installer/ClassroomSync.iss` | **CRLF.** Per-user (`PrivilegesRequired=lowest`, `{autopf}` = `%LOCALAPPDATA%\Programs`), version read from the exe. Never change `AppId`. Uninstall stops only the installed copy and removes the autostart value only if it points at it; `%APPDATA%\ClassroomSync` is never touched. |
 | `legacy-python/` | The Python app, its tests and `build.bat` (CRLF). |
 
 ### Commands (Git Bash or PowerShell, in this folder)
@@ -70,6 +72,12 @@ Hash `.classroom-sync.json` before and after. On 2026-12-05 it gave 109 unchange
 - The software renderer only falls back to some fonts: "⟳" (Segoe UI Symbol only) draws blank, so the
   Sync button has no glyph. ✓/✗ draw fine. Check any new symbol on screen.
 - Screenshots: `PrintWindow` of the Slint window misses the bottom rows; capture the screen instead.
+- `app/build.rs` embeds `app.ico` + version info with `winresource` (needs the Windows SDK `rc.exe`).
+  Bundled credentials are opt-in through the `CLASSROOM_SYNC_BUNDLE` env var (cfg `bundled_credentials`), never
+  by a file just sitting in the repo; at start the bundled copy is written to `%APPDATA%` if none is there.
+- A running exe can't be overwritten but can be renamed: to rebuild while the user tests
+  `target\release\ClassroomSync.exe`, rename it aside instead of killing it. Never run the real
+  `build.bat` while the user has the app open (it kills it and replaces the Desktop exe).
 
 ---
 
@@ -653,6 +661,7 @@ When changing either `account_email`'s signature or `Syncer`'s constructor, upda
 | Rust v2, Phase 1 (core + CLI) | ✅ 44 tests; ✅ real-account `--dry-run` on 2026-12-05 (109 unchanged, manifest untouched) |
 | Rust v2, Phase 2 (built-in browser) | ✅ 20 fake-CDP/discovery tests + real headless Brave; ✅ real sync of one course into a scratch folder (12 files byte-identical to Python's); ✅ hard kill leaves no browser; ⏳ not yet run on the real `O:\Desktop\Classroom` |
 | Rust v2, Phase 3 (window) | ✅ setup wizard and main screen seen with the real account (31 courses); ✅ System/Light/Dark incl. title bar; ✅ 41 MB working set idle; ⏳ Sync/Stop/sign-in window/dialogs not clicked by hand; ⏳ no GUI sync of the real folder; tray icon skipped |
+| Rust v2, Phase 4 (packaging) | ✅ icon + version in the exe; ✅ `build.bat` run end to end (Desktop step pointed at a scratch folder); ✅ `ClassroomSync-Setup.exe` (8.0 MB) silent install + uninstall: Start menu entry, uninstall entry, autostart value all removed, other running copy and `%APPDATA%` untouched; ⏳ real `build.bat` run and first real sync by the user |
 | Built-in browser mode (`chromium`) | ✅ first real sync with the EWU account (2026-12-04): 259 new, 9 failed (§6.10, fixed since); ✅ fake-CDP, fake-OS discovery, engine + GUI tests; ✅ real headless **Brave 158** against a local server; ⏳ Linux snap/flatpak and macOS untested |
 | Download engine (§5.7) | ✅ fake and real-browser (local server) tests; ⏳ **not yet run against real Drive** (206 answers to the in-page fetch, the 9 retried files) |
 | My turned-in work (§5.8) + per-post manifest keys (§6.11), 2026-12-05 | ✅ fake API/chromium + GUI tests on Windows 10; ⏳ **not yet run against the real EWU account** (real `studentSubmissions` shape, downloading my own files through the built-in browser, migration of the real manifest) |
