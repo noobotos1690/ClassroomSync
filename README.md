@@ -98,10 +98,9 @@ Needs Rust (`winget install Rustlang.Rustup`). From this folder:
 
 ```
 cargo test --workspace                                   # all tests, fakes only, no Google
-cargo build -p classroom-sync-cli --release              # target
-elease\classroom-sync.exe
-target
-elease\classroom-sync.exe --help                # same flags as the Python CLI
+cargo build -p classroom-sync-cli --release              # target\release\classroom-sync.exe
+cargo build -p classroom-sync-app --release              # target\release\ClassroomSync.exe (the window)
+target\release\classroom-sync.exe --help                # same flags as the Python CLI
 ```
 
-The command-line version uses the same settings folder, sign-in, built-in browser profile and `Classroom` folder as the app. The first run moves your sign-in into Windows Credential Manager, so you don't sign in again. For a university account, sign in to Google for downloads once in the Python app first. Add `--dry-run` to see what it would download without changing anything. The GUI comes in a later phase.
+The command-line version uses the same settings folder, sign-in, built-in browser profile and `Classroom` folder as the app. The first run moves your sign-in into Windows Credential Manager, so you don't sign in again. For a university account, sign in to Google for downloads once in the Python app first. Add `--dry-run` to see what it would download without changing anything. The Rust app (`ClassroomSync.exe`, Phase 3) uses the same files too, and adds a **Theme** option (System, Light, Dark) and a log file, `%APPDATA%\ClassroomSync\sync.log`. Only one copy runs at a time: starting it again brings the open window to the front. An installer (`setup.exe`) comes in Phase 4.

@@ -19,7 +19,7 @@ app moved unchanged to `legacy-python/` and stays the shipped app until Phase 5 
 | `Cargo.toml` | Workspace (edition 2024). Release profile: fat LTO, 1 codegen unit, strip. |
 | `crates/core` | Lib `classroom_core`, no GUI: `auth` (loopback OAuth + PKCE, token store), `google` (REST with `fields=` masks, paging, serde types), `manifest`, `naming` (Python-exact `sanitize`, pathlib/ntpath helpers, `:g`), `paths` (`config_dir`, Desktop, `.env`), `engine` (segmented resumable downloads), `sync` (the `Syncer`, all modes, `Browser`/`BrowserProvider` traits). |
 | `crates/cdp` | The built-in browser (lib `cdp`): discovery (`find_browser_in` takes a fake `Os` in tests), `open_sign_in`, `Session` (hidden browser over a CDP websocket, `tungstenite`), `Cdp` = the `BrowserProvider`. |
-| `app/` | Phase 3: Slint GUI. |
+| `app/` | `ClassroomSync.exe`, the window (Slint 1.19, `ui/app.slint`, software renderer, no console). `settings.rs` (Python's settings.json, unknown keys kept), `logfile.rs` (`sync.log`, 1 MB + `.old`), `win.rs` (autostart Run key, `Local\ClassroomSync` mutex, work area), `main.rs` (App, worker thread → `slint::invoke_from_event_loop`, `--auto`). |
 | `cli/` | `classroom-sync.exe`, the Python CLI's flags. |
 | `legacy-python/` | The Python app, its tests and `build.bat` (CRLF). |
 
@@ -29,6 +29,7 @@ cargo test --workspace                       # ~65 tests, fakes only
 CLASSROOM_SYNC_TEST_REAL_BROWSER=1 cargo test -p classroom-cdp --test cdp real_browser   # + real headless browser, local server
 cargo clippy --workspace --all-targets
 cargo build -p classroom-sync-cli --release  # target/release/classroom-sync.exe
+cargo build -p classroom-sync-app --release  # target/release/ClassroomSync.exe (GUI)
 cd legacy-python && ../.build-venv/Scripts/python.exe -m unittest discover -s tests   # Python suite
 ```
 Safe real-account check (read-only: no mkdir, no `_info.md`, no manifest save, no browser started):
@@ -60,6 +61,15 @@ Hash `.classroom-sync.json` before and after. On 2026-12-05 it gave 109 unchange
   (verified with Task Manager-style `Stop-Process -Force`). `Drop for Session` still closes it politely first.
 - Testing "profile in use": Rust opens files with FILE_SHARE_DELETE by default, Chromium doesn't. A test
   that holds the lockfile must use `share_mode(READ | WRITE)`.
+- GUI: worker → UI only through `slint::invoke_from_event_loop` and the thread-local `APP`. Slint elements
+  inside `if` can't be named from outside, hence `log-serial` (bumped per log line) to scroll the log.
+- Slint's royalty-free licence needs attribution: the **About** button shows `AboutSlint`. Keep it.
+- Title bar theme: the starting theme goes through `BackendSelector::with_winit_window_attributes_hook`
+  (the winit window doesn't exist before the event loop runs, even in a zero timer); later changes use
+  `with_winit_window(set_theme)`. `None` = follow Windows live. Needs slint feature `unstable-winit-030`.
+- The software renderer only falls back to some fonts: "⟳" (Segoe UI Symbol only) draws blank, so the
+  Sync button has no glyph. ✓/✗ draw fine. Check any new symbol on screen.
+- Screenshots: `PrintWindow` of the Slint window misses the bottom rows; capture the screen instead.
 
 ---
 
@@ -642,6 +652,7 @@ When changing either `account_email`'s signature or `Syncer`'s constructor, upda
 | Browser mode (default browser) | ✅ passes simulated tests; ⏳ not verified on the real machine. Now only a last resort. |
 | Rust v2, Phase 1 (core + CLI) | ✅ 44 tests; ✅ real-account `--dry-run` on 2026-12-05 (109 unchanged, manifest untouched) |
 | Rust v2, Phase 2 (built-in browser) | ✅ 20 fake-CDP/discovery tests + real headless Brave; ✅ real sync of one course into a scratch folder (12 files byte-identical to Python's); ✅ hard kill leaves no browser; ⏳ not yet run on the real `O:\Desktop\Classroom` |
+| Rust v2, Phase 3 (window) | ✅ setup wizard and main screen seen with the real account (31 courses); ✅ System/Light/Dark incl. title bar; ✅ 41 MB working set idle; ⏳ Sync/Stop/sign-in window/dialogs not clicked by hand; ⏳ no GUI sync of the real folder; tray icon skipped |
 | Built-in browser mode (`chromium`) | ✅ first real sync with the EWU account (2026-12-04): 259 new, 9 failed (§6.10, fixed since); ✅ fake-CDP, fake-OS discovery, engine + GUI tests; ✅ real headless **Brave 158** against a local server; ⏳ Linux snap/flatpak and macOS untested |
 | Download engine (§5.7) | ✅ fake and real-browser (local server) tests; ⏳ **not yet run against real Drive** (206 answers to the in-page fetch, the 9 retried files) |
 | My turned-in work (§5.8) + per-post manifest keys (§6.11), 2026-12-05 | ✅ fake API/chromium + GUI tests on Windows 10; ⏳ **not yet run against the real EWU account** (real `studentSubmissions` shape, downloading my own files through the built-in browser, migration of the real manifest) |

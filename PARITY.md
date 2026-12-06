@@ -20,8 +20,8 @@ Also inspected read-only on the real machine: `%APPDATA%\ClassroomSync\` and `O:
 | 0 Audit | done (cf8e8bb) |
 | 1 Core + CLI | done: `crates/core` (auth, REST client, manifest, naming, download engine, Syncer) + `cli/`. 44 Rust tests. Real-account `--dry-run` (chromium): 109 unchanged, 1 new (the MKT post sharing a file, bug a), manifest byte-identical. |
 | 2 CDP | done: `crates/cdp` (discovery, hidden session, Job Object). 64 Rust tests + opt-in real-Brave test. Real sync of MKT 7101 into a scratch folder: 12 files in 63 s, all byte-identical to the Python copies; 10/11 `_info.md` byte-identical (the 11th only gains the newer "My submission" section). |
-| 3 GUI | next: §1.13, 1.14, 1.16, 1.17, 1.18, 1.21. |
-| 4 Packaging | bundled `credentials.json`, icon, `build.bat`. |
+| 3 GUI | done: `app/` (Slint 1.19, software renderer, `windows_subsystem`). Seen on this machine: setup wizard, main screen with the real account (31 courses), System/Light/Dark incl. title bar. Idle: 41 MB working set, 11 MB private. Clicked flows (Sync, Stop, sign-in window, dialogs) are written but were not driven by hand; no real-folder sync from the GUI yet. Optional tray icon skipped. |
+| 4 Packaging | bundled `credentials.json`, icon, `build.bat`, **installer** (Inno Setup `setup.exe`: Start menu entry + uninstaller; per-user, no admin; uninstall keeps `%APPDATA%\ClassroomSync` and the Classroom folder; added 2026-12-06). |
 | 5 Tests + numbers | golden Python-vs-Rust run, §5 measurements. |
 
 Phase 1 bug fixes (§3) with tests in `crates/core/tests/sync.rs`: a (migration, ported), b, c, d1, d2, d9, d10.
@@ -50,15 +50,15 @@ d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
 - [x] SCOPES exactly as `classroom_core.py:45-54` (7 scopes incl. `openid`, `userinfo.email`). **Never fail on scope mismatch**: Google returns `classroom.coursework.me.readonly` as `classroom.student-submissions.me.readonly` (§6.2; Python sets `OAUTHLIB_RELAX_TOKEN_SCOPE`, line 40).
 - [ ] Credentials file lookup: `%APPDATA%\ClassroomSync\credentials.json` first, then one bundled in the exe (`client_secrets_path`, line 141). Rust: bundle via `include_bytes!` only if `credentials.json` sits next to `build.bat` at build time (same rule as Python). **P1:** `%APPDATA%` lookup done; the bundled copy comes with the exe in Phase 4.
 - [~] Token: load `token-v2.json`, refresh if expired, refresh failure → interactive sign-in (or `SetupError("Not signed in.")` when non-interactive). Saved after every connect, `chmod 600` (lines 212-255). **P1:** kept in Windows Credential Manager (`google-oauth.ClassroomSync`), fallback file `token-rs.json`; `token-v2.json` imported once and never rewritten. Tested.
-- [ ] Sign out = delete the token (line 258) + GUI offers to delete all browser profiles (`app.py:495-508`). **P1:** token deletion done (all three copies); the profile-deletion offer is GUI, Phase 3.
+- [x] Sign out = delete the token (line 258) + GUI offers to delete all browser profiles (`app.py:495-508`). **P1:** token deletion done (all three copies). **P3:** the profile-deletion offer ported (`App::sign_out`).
 - [x] Account e-mail: OpenID `https://openidconnect.googleapis.com/v1/userinfo` first (works when Drive is blocked), Drive `about.get(fields=user(emailAddress))` as fallback, else `""` (lines 268-279).
 - [~] Token storage: keyring (Windows Credential Manager) with file fallback. On first run, **import** `refresh_token` from `token-v2.json` and **leave that file in place** (rollback to Python keeps working).
 
 ### 1.2 Course listing
 - [x] `courses.list(studentId=me, courseStates=[ACTIVE] (+ARCHIVED if include_archived), pageSize=100)`, all pages, sorted by `name.lower()` (lines 304-307).
 - [x] Folder name = course name; ` - <section>` appended **only** when two courses share a name and the course has a section (lines 310-319). **P1:** plus bug d10 fix.
-- [ ] GUI list text: `name  ·  section` + `  (archived)` for `courseState == ARCHIVED` (`app.py:415-417`).
-- [ ] Selection stored as **excluded** IDs, so new courses are ticked by default (`app.py:398`, `412`).
+- [x] GUI list text: `name  ·  section` + `  (archived)` for `courseState == ARCHIVED` (`app.py:415-417`).
+- [x] Selection stored as **excluded** IDs, so new courses are ticked by default (`app.py:398`, `412`).
 
 ### 1.3 Posts, layout, dates
 - [x] Per course: `courseWorkMaterials.list` → `Materials`, `courseWork.list` → `Assignments`, `announcements.list` → `Announcements` (only with the option). All pages, `pageSize=100` (lines 672-691).
@@ -117,7 +117,7 @@ d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
 - [x] Discovery order (lines 184-195): `CLASSROOM_SYNC_BROWSER_PATH`, `browser_path` setting (each only if the file exists; Firefox family refused with the exact message at line 179), then Windows `App Paths` HKCU→HKLM for msedge/chrome/brave/chromium/vivaldi, then `<ProgramFiles|ProgramFiles(x86)|LOCALAPPDATA>\<vendor>\Application\<exe>`; Linux `which` list with non-sandboxed first; macOS `/Applications`. Every candidate must exist. `NoBrowser` with per-OS hints (lines 45-56). **P2:** fake-OS tests (Windows registry/dirs, Linux snap ordering, macOS, explicit paths, Firefox refused).
 - [x] `browser_name()` (edge/chrome/brave/chromium/vivaldi/exe stem), `sandboxed()` (snap/flatpak, `#!` wrappers).
 - [x] Profile per browser: `%APPDATA%\ClassroomSync\browser-profile\<name>` (line 201).
-- [ ] Sign-in window: plain launch `--user-data-dir=<profile> --no-first-run --no-default-browser-check https://accounts.google.com/ServiceLogin?continue=https://classroom.google.com` (lines 204-209). **No debugging flags.** **P2:** ported (`cdp::open_sign_in`); not auto-tested (it opens a real window); wired up with the GUI in Phase 3.
+- [ ] Sign-in window: plain launch `--user-data-dir=<profile> --no-first-run --no-default-browser-check https://accounts.google.com/ServiceLogin?continue=https://classroom.google.com` (lines 204-209). **No debugging flags.** **P2:** ported (`cdp::open_sign_in`); not auto-tested (it opens a real window); wired up with the GUI in Phase 3 (button not clicked yet).
 - [x] Session start (lines 242-285): refuse if `<profile>\lockfile` can't be deleted ("The Classroom Sync browser window is still open (or still syncing). Close it, then try again."); delete `DevToolsActivePort`; wipe the staging dir `%APPDATA%\ClassroomSync\browser-downloads`; launch with `--remote-debugging-port=0 --disable-extensions [--headless=new] about:blank`; read the port and path from `DevToolsActivePort` (30 s, early-exit message); WebSocket **without an Origin header**; `Browser.setDownloadBehavior{allowAndName, staging, eventsEnabled}`; headless UA from `Browser.getVersion` with `HeadlessChrome`→`Chrome`, set per tab. **P2:** fake CDP + real headless Brave (busy profile refused, Origin-less connect).
 - [~] Extra RAM-saving flags (**NEW**, brief): `--disable-gpu --disable-background-networking --disable-features=Translate,MediaRouter,OptimizationHints`. Sync session only, never the sign-in window. The Python test `test_only_generic_chromium_flags` gets updated to the new set. **P2:** done, plus `--disable-component-update --disable-default-apps --disable-sync --renderer-process-limit=2 --blink-settings=imagesEnabled=false` (`session::LEAN_FLAGS`). RAM numbers come in Phase 5.
 - [x] Tab: `Target.createTarget(about:blank)` → `attachToTarget(flatten)` → UA override → `Page.enable` → `Page.navigate` (lines 374-389).
@@ -163,24 +163,24 @@ d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
 - [x] API mode doesn't record failures (unchanged behaviour; documented limitation).
 
 ### 1.13 GUI screens and controls (`app.py`)
-- [ ] Window title "Classroom Sync", 920 × min(830, screen−80), min 740×600, icon `app.ico`.
-- [ ] **Setup wizard** (no `credentials.json`): title "Welcome to Classroom Sync", subtitle, the 5 steps (lines 184-190), "Open Google Cloud Console" (`https://console.cloud.google.com/apis/credentials`), "Choose credentials.json…" (validates the `"installed"` key, copies to the config dir, then main screen + connect).
-- [ ] **Header**: title, account label ("Connecting…" → e-mail / "Signed in" / "Signed out"), Sign out.
-- [ ] **Save to** row: entry (saved on focus-out), Browse…, Open folder (creates it, opens Explorer).
-- [ ] **Courses**: scrollable checklist, All / None / Refresh, "Loading courses…", "No courses.".
-- [ ] **Options** (left→right as in Python): export combobox (Word / PowerPoint / Excel | PDF); Download method combobox (`METHODS` labels, lines 34-39); "Sign in to Google for downloads…" + state label (✓ signed in `#107c10` / ✗ not signed in `#c42b1c` / sign-in not checked / checking…); "Choose browser…" + "Using <Name>" / "No Chromium-based browser found"; Connections spin 1–16 + Speed limit entry + "KB/s" (clamped, junk keeps the saved value, saved on arrows/Enter/focus-out/Sync); checkboxes: Include announcements, Include archived courses (re-connects), Date in folder names (sorts by date), Sync automatically when app opens, Download my turned-in work, Also save attached but not turned in (indented); [D1] Browser downloads folder…; Windows: Sync when Windows starts. **NEW:** Theme (§1.21).
-- [ ] Status text + determinate progress bar; "⟳   Sync now" (accent) and "Stop"; log view (monospace).
-- [ ] Sign-in state logic: ✗ if that browser's profile folder is missing, ✓ if `signed_in_browser` names it, else "sign-in not checked" (`app.py:552-570`). The sign-in button opens the window, then OK dialog, then checks `is_signed_in()` in the worker.
-- [ ] All dialogs and status texts verbatim (Appendix A).
+- [x] Window title "Classroom Sync", 920 × min(830, screen−80), min 740×600, icon `app.ico`.
+- [x] **Setup wizard** (no `credentials.json`): title "Welcome to Classroom Sync", subtitle, the 5 steps (lines 184-190), "Open Google Cloud Console" (`https://console.cloud.google.com/apis/credentials`), "Choose credentials.json…" (validates the `"installed"` key, copies to the config dir, then main screen + connect).
+- [x] **Header**: title, account label ("Connecting…" → e-mail / "Signed in" / "Signed out"), Sign out.
+- [x] **Save to** row: entry (saved on focus-out), Browse…, Open folder (creates it, opens Explorer).
+- [x] **Courses**: scrollable checklist, All / None / Refresh, "Loading courses…", "No courses.".
+- [x] **Options** (left→right as in Python): export combobox (Word / PowerPoint / Excel | PDF); Download method combobox (`METHODS` labels, lines 34-39); "Sign in to Google for downloads…" + state label (✓ signed in `#107c10` / ✗ not signed in `#c42b1c` / sign-in not checked / checking…); "Choose browser…" + "Using <Name>" / "No Chromium-based browser found"; Connections spin 1–16 + Speed limit entry + "KB/s" (clamped, junk keeps the saved value, saved on arrows/Enter/focus-out/Sync); checkboxes: Include announcements, Include archived courses (re-connects), Date in folder names (sorts by date), Sync automatically when app opens, Download my turned-in work, Also save attached but not turned in (indented); [D1] Browser downloads folder…; Windows: Sync when Windows starts. **NEW:** Theme (§1.21). **P3 deviations:** "About" button (Slint licence attribution, AboutSlint); `Sync now` has no "⟳" (no font the Slint renderer falls back to draws it).
+- [x] Status text + determinate progress bar; "⟳   Sync now" (accent) and "Stop"; log view (monospace).
+- [x] Sign-in state logic: ✗ if that browser's profile folder is missing, ✓ if `signed_in_browser` names it, else "sign-in not checked" (`app.py:552-570`). The sign-in button opens the window, then OK dialog, then checks `is_signed_in()` in the worker.
+- [x] All dialogs and status texts verbatim (Appendix A).
 - [~] Log view keeps the last 2,000 lines (**NEW**; Python's is unbounded).
-- [ ] Worker thread + channel; the UI never touched from the worker (Python: queue polled every 100 ms).
+- [x] Worker thread + channel; the UI never touched from the worker (Python: queue polled every 100 ms).
 
 ### 1.14 Settings keys (`%APPDATA%\ClassroomSync\settings.json`, `app.py:45-61`)
 `output` (Desktop\Classroom), `export` (office), `announcements` (false), `include_archived` (false), `date_prefix` (true),
 `sync_on_open` (false), `download_method` (auto), `browser_path` (""), `signed_in_browser` (""), `connections` (4),
 `speed_limit` (0), `include_submissions` (true), `include_drafts` (false), `downloads_dir` ("", D1),
 `excluded_courses` ([]). **NEW:** `theme` ("system").
-- [ ] Migration: no `download_method` + `browser_mode: true` → `browser` (then → `chromium` if D1); `edge` → `chromium`. Unknown and old keys (`browser_mode`) are **kept** in the file and ignored. Saved as indented JSON on every change. **P1:** `edge`/`browser` → `chromium` done in the Syncer (`mode_alias`); settings file itself is Phase 3.
+- [x] Migration: no `download_method` + `browser_mode: true` → `browser` (then → `chromium` if D1); `edge` → `chromium`. Unknown and old keys (`browser_mode`) are **kept** in the file and ignored. Saved as indented JSON on every change. **P1:** `edge`/`browser` → `chromium` done in the Syncer (`mode_alias`); settings file itself done in Phase 3 (`app/src/settings.rs`, tmp + rename save, bug d4).
 - The real file today: `download_method: chromium`, `connections: 16`, `include_archived: true`, `browser_mode: true` (legacy), no submission keys yet (defaults apply).
 
 ### 1.15 Environment variables (`.env.example`, CLAUDE.md §5.6)
@@ -191,28 +191,28 @@ d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
 - [~] **NEW** `.env` loading (D2), with real env winning.
 
 ### 1.16 Log file
-- **NEW**. Python has none (log only in the GUI box / CLI stdout). Rust: `%APPDATA%\ClassroomSync\sync.log`, appended, rotated at ~1 MB (one `.old` kept).
+- **NEW**. Python has none (log only in the GUI box / CLI stdout). Rust: `%APPDATA%\ClassroomSync\sync.log`, appended, rotated at ~1 MB (one `.old` kept). **P3:** done (`app/src/logfile.rs`, tested); the GUI log view keeps the last 2,000 lines.
 
 ### 1.17 Autostart and `--auto`
-- [ ] `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ClassroomSync = "<exe>" --auto`; the checkbox reads the real registry state (`app.py:86-119`).
-- [ ] `--auto`: connect, sync the ticked courses, close 1.5 s after Done; on errors close after 3 s; no modal dialogs (`app.py:597-668`).
+- [x] `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ClassroomSync = "<exe>" --auto`; the checkbox reads the real registry state (`app.py:86-119`).
+- [x] `--auto`: connect, sync the ticked courses, close 1.5 s after Done; on errors close after 3 s; no modal dialogs (`app.py:597-668`).
 
 ### 1.18 Single instance / "browser window still open"
 - Python has **no** single-instance guard (bug 3d-6). The only check is the profile `lockfile` (§1.7).
-- [~] **NEW**: a named mutex `Local\ClassroomSync`. A second launch brings the first window forward (GUI) or exits silently (`--auto`).
+- [x] **NEW**: a named mutex `Local\ClassroomSync`. A second launch brings the first window forward (GUI) or exits silently (`--auto`).
 
 ### 1.19 Error messages
-- [ ] Every user-visible string ported verbatim (Appendix A). `SetupError` → warning dialog (`--auto`: log + close); `NotSignedIn` → offer the sign-in window; other errors → "Something went wrong — see the log below." + `ERROR: <Type>: <msg>`.
+- [x] Every user-visible string ported verbatim (Appendix A). `SetupError` → warning dialog (`--auto`: log + close); `NotSignedIn` → offer the sign-in window; other errors → "Something went wrong — see the log below." + `ERROR: <Type>: <msg>`.
 
 ### 1.20 CLI (`classroom_core.py:1087-1109`)
 - [x] Flags: `-o/--output PATH`, `-c/--course TEXT` (repeatable, case-insensitive substring), `--export office|pdf`, `--announcements`, `--include-archived`, `--no-date-prefix`, `--dry-run`. Mode from `CLASSROOM_SYNC_MODE` (default auto). Interactive sign-in. Prints the stats dict; `SetupError` → message + exit 1. **P1:** `cli/` crate, `classroom-sync.exe`.
 
 ### 1.21 Theme — **NEW** (requested 2026-12-05)
-- [ ] Setting `theme`: `system` (default) \| `light` \| `dark`; Options combobox "Theme: System / Light / Dark", applied live.
-- [ ] `system` follows Windows (`HKCU\…\Themes\Personalize\AppsUseLightTheme`; on Linux, the toolkit's/portal's color scheme) and **follows changes while the app runs**.
-- [ ] Title bar matches (Windows: immersive dark mode attribute via the windowing layer).
-- [ ] Status colours with dark variants: ✓ `#107c10` / dark `#6ccb5f`; ✗ `#c42b1c` / dark `#ff99a4`; muted text `#6b6b6b` / dark `#a0a0a0`. Contrast ≥ 4.5:1 checked in both themes.
-- [ ] The Python app ignores the extra key (its `Settings` keeps unknown keys), so a rollback is safe.
+- [x] Setting `theme`: `system` (default) \| `light` \| `dark`; Options combobox "Theme: System / Light / Dark", applied live.
+- [x] `system` follows Windows (`HKCU\…\Themes\Personalize\AppsUseLightTheme`; on Linux, the toolkit's/portal's color scheme) and **follows changes while the app runs**.
+- [x] Title bar matches (Windows: immersive dark mode attribute via the windowing layer).
+- [x] Status colours with dark variants: ✓ `#107c10` / dark `#6ccb5f`; ✗ `#c42b1c` / dark `#ff99a4`; muted text `#6b6b6b` / dark `#a0a0a0`. Contrast ≥ 4.5:1 checked in both themes. **P3:** `system` = winit theme `None` (follows Windows live); Light/Dark set the title bar via winit (start: window-attributes hook; later: `set_theme`). Live switching while running not clicked by hand.
+- [x] The Python app ignores the extra key (its `Settings` keeps unknown keys), so a rollback is safe.
 
 ---
 
