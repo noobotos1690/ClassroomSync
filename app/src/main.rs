@@ -3,6 +3,9 @@
 //! `ClassroomSync.exe` opens the window; `ClassroomSync.exe --auto` syncs at once and then closes
 //! (what "Sync when Windows starts" runs). The sync runs on a worker thread; it talks to the
 //! window only through `post` (slint's event-loop queue), never touching the UI itself.
+//!
+//! Nothing on the UI thread may wait, dialogs included: a message box there stops the window for
+//! as long as it is open (DIAGNOSIS.md). They run through [`aside`].
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -20,12 +23,12 @@ use logfile::LogFile;
 use serde_json::json;
 use settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const APP_TITLE: &str = "Classroom Sync";
 const CONSOLE_URL: &str = "https://console.cloud.google.com/apis/credentials";
@@ -45,9 +48,11 @@ enum Msg {
     NotSignedIn(String),
     ModeSwitched(String),
     Done(Stats),
-    Cancelled,
+    /// Stop or Cancel, and what the status line says then
+    Cancelled(&'static str),
     SetupError(String),
-    Error(String),
+    /// kind, text
+    Error(&'static str, String),
 }
 
 thread_local! {
@@ -56,10 +61,22 @@ thread_local! {
 
 /// From any thread: deliver msg to the window on the UI thread.
 fn post(msg: Msg) {
+    on_ui(move |app| app.handle(msg));
+}
+
+fn on_ui(f: impl FnOnce(&App) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || {
-        if let Some(app) = APP.with(|a| a.borrow().clone()) {
-            app.handle(msg);
+        if let Some(app) = app() {
+            f(&app);
         }
+    });
+}
+
+/// Runs `job` (a dialog, a slow delete) on a thread of its own, then `then` on the UI thread.
+fn aside<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(&App, T) + Send + 'static) {
+    std::thread::spawn(move || {
+        let r = job();
+        on_ui(move |app| then(app, r));
     });
 }
 
@@ -84,7 +101,7 @@ struct App {
     ui: slint::Weak<AppWindow>,
     auto: bool,
     settings: RefCell<Settings>,
-    logfile: LogFile,
+    logfile: Arc<LogFile>,
     courses: RefCell<Vec<Course>>,
     course_model: Rc<VecModel<CourseRow>>,
     log_model: Rc<VecModel<SharedString>>,
@@ -93,24 +110,8 @@ struct App {
     browser_name: RefCell<String>,
     worker: RefCell<Option<JoinHandle<()>>>,
     stop: Stop,
-}
-
-// ── dialogs (none in --auto) ─────────────────────────────────────────
-
-fn dialog(level: rfd::MessageLevel, buttons: rfd::MessageButtons, msg: &str) -> rfd::MessageDialogResult {
-    rfd::MessageDialog::new().set_title(APP_TITLE).set_description(msg).set_level(level).set_buttons(buttons).show()
-}
-fn info(msg: &str) {
-    dialog(rfd::MessageLevel::Info, rfd::MessageButtons::Ok, msg);
-}
-fn warn(msg: &str) {
-    dialog(rfd::MessageLevel::Warning, rfd::MessageButtons::Ok, msg);
-}
-fn error(msg: &str) {
-    dialog(rfd::MessageLevel::Error, rfd::MessageButtons::Ok, msg);
-}
-fn ask(msg: &str) -> bool {
-    dialog(rfd::MessageLevel::Info, rfd::MessageButtons::YesNo, msg) == rfd::MessageDialogResult::Yes
+    /// dialogs on screen
+    dialogs: Cell<u32>,
 }
 
 impl App {
@@ -126,6 +127,44 @@ impl App {
     }
     fn b(&self, k: &str) -> bool {
         self.settings.borrow().bool(k)
+    }
+
+    // ── dialogs (none in --auto) ───────────────────────────────────────
+    // Owned by the window, so they stay in front of it.
+
+    fn dialog<T: Send + 'static>(&self, show: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(&App, T) + Send + 'static) {
+        self.dialogs.set(self.dialogs.get() + 1);
+        aside(show, move |a, r| {
+            a.dialogs.set(a.dialogs.get() - 1);
+            then(a, r);
+        });
+    }
+
+    fn message(&self, level: rfd::MessageLevel, buttons: rfd::MessageButtons, msg: &str, then: impl FnOnce(&App, bool) + Send + 'static) {
+        let d = rfd::MessageDialog::new()
+            .set_title(APP_TITLE)
+            .set_description(msg)
+            .set_level(level)
+            .set_buttons(buttons)
+            .set_parent(&self.ui().window().window_handle());
+        self.dialog(move || d.show() == rfd::MessageDialogResult::Yes, then);
+    }
+    fn info(&self, msg: &str) {
+        self.message(rfd::MessageLevel::Info, rfd::MessageButtons::Ok, msg, |_, _| {});
+    }
+    fn warn(&self, msg: &str) {
+        self.message(rfd::MessageLevel::Warning, rfd::MessageButtons::Ok, msg, |_, _| {});
+    }
+    fn error(&self, msg: &str) {
+        self.message(rfd::MessageLevel::Error, rfd::MessageButtons::Ok, msg, |_, _| {});
+    }
+    fn ask(&self, msg: &str, then: impl FnOnce(&App, bool) + Send + 'static) {
+        self.message(rfd::MessageLevel::Info, rfd::MessageButtons::YesNo, msg, then);
+    }
+
+    /// A file picker, or None while a dialog is open (a double click).
+    fn picker(&self) -> Option<rfd::FileDialog> {
+        (self.dialogs.get() == 0).then(|| rfd::FileDialog::new().set_parent(&self.ui().window().window_handle()))
     }
 
     // ── UI helpers ─────────────────────────────────────────────────────
@@ -149,8 +188,11 @@ impl App {
 
     fn busy(&self, busy: bool) {
         let ui = self.ui();
-        ui.set_sync_enabled(!busy);
+        ui.set_sync_enabled(!busy && self.google.borrow().is_some());
         ui.set_stop_enabled(busy);
+        if !busy && ui.get_signin_state() == 3 {
+            self.refresh_browser(); // "checking…" ended without an answer
+        }
     }
 
     fn working(&self) -> bool {
@@ -232,13 +274,17 @@ impl App {
 
     // ── background work ────────────────────────────────────────────────
 
-    fn run_bg(&self, job: impl FnOnce() -> classroom_core::Result<()> + Send + 'static) {
+    /// Starts the worker. `button` names the Stop button meanwhile; `cancelled` is the status after it.
+    fn run_bg(&self, button: &str, cancelled: &'static str, job: impl FnOnce() -> classroom_core::Result<()> + Send + 'static) {
+        self.stop.clear();
+        self.busy(true);
+        self.ui().set_stop_text(button.into());
         let h = std::thread::spawn(move || match job() {
             Ok(()) => {}
             Err(Error::NotSignedIn(m)) => post(Msg::NotSignedIn(m)),
-            Err(Error::Cancelled) => post(Msg::Cancelled),
+            Err(Error::Cancelled) => post(Msg::Cancelled(cancelled)),
             Err(e) if e.is_setup() => post(Msg::SetupError(e.to_string())),
-            Err(e) => post(Msg::Error(format!("{}: {e}", e.kind()))), // network, API, disk...
+            Err(e) => post(Msg::Error(e.kind(), e.to_string())), // network, API, disk...
         });
         *self.worker.borrow_mut() = Some(h);
     }
@@ -247,12 +293,12 @@ impl App {
         if self.working() {
             return;
         }
-        self.ui().set_sync_enabled(false);
-        self.status("Signing in to Google… (the first time, a browser tab opens)");
+        self.status("Signing in to Google… (the first time, a browser tab opens and waits 3 minutes)");
         let archived = self.b("include_archived");
         let interactive = !self.auto; // --auto at Windows login never waits for a sign-in tab (bug d5)
-        self.run_bg(move || {
-            let session = auth::get_credentials(interactive, &TokenStore::default(), google::agent())?;
+        let stop = self.stop.clone();
+        self.run_bg("Cancel", "Cancelled. Press Refresh to connect to Google.", move || {
+            let session = auth::get_credentials(interactive, &TokenStore::default(), google::agent(), &stop)?;
             let g = Google::new(session);
             let email = google::account_email(&g);
             let courses = google::list_courses(&g, archived)?;
@@ -274,7 +320,7 @@ impl App {
                 self.log("Tick at least one course."); // bug d5: --auto used to stay open
                 self.close_later(3000);
             } else {
-                info("Tick at least one course.");
+                self.info("Tick at least one course.");
             }
             return;
         }
@@ -282,8 +328,6 @@ impl App {
         self.save_out();
         self.save_limits(); // a value typed without Enter
         let out = PathBuf::from(self.s("output"));
-        self.stop.clear();
-        self.busy(true);
         self.ui().set_progress(0.0);
         self.log(&format!("Syncing {} course(s) → {}", selected.len(), out.display()));
         let o = {
@@ -303,7 +347,7 @@ impl App {
             }
         };
         let stop = self.stop.clone();
-        self.run_bg(move || {
+        self.run_bg("Stop", "Stopped. Press Sync again to continue where it left off.", move || {
             let log: Log = Arc::new(|s: &str| post(Msg::Log(s.to_string())));
             let stats = Syncer::new(&g, out, o)
                 .log(log)
@@ -319,33 +363,31 @@ impl App {
 
     fn stop_sync(&self) {
         self.stop.set();
-        self.status("Stopping after the current file…");
+        self.status("Stopping…");
+        self.ui().set_stop_enabled(false);
     }
 
     fn choose_secrets(&self) {
-        let Some(p) = rfd::FileDialog::new()
+        let Some(d) = self.picker() else { return };
+        let d = d
             .set_title("Select the downloaded OAuth client JSON")
             .add_filter("JSON", &["json"])
-            .add_filter("All files", &["*"])
-            .pick_file()
-        else {
-            return;
-        };
-        let checked = std::fs::read_to_string(&p).map_err(Error::Io).and_then(|t| Client::from_json(&t));
-        if let Err(e) = checked {
-            error(&format!("That file doesn't look right:\n\n{e}"));
-            return;
-        }
-        if let Err(e) = std::fs::copy(&p, paths::config_dir().join("credentials.json")) {
-            error(&format!("That file doesn't look right:\n\n{e}"));
-            return;
-        }
-        self.ui().set_setup(false);
-        self.connect();
+            .add_filter("All files", &["*"]);
+        self.dialog(move || d.pick_file(), |a, picked| {
+            let Some(p) = picked else { return };
+            let saved = std::fs::read_to_string(&p).map_err(Error::Io).and_then(|t| Client::from_json(&t)).and_then(|_| {
+                Ok(std::fs::copy(&p, paths::config_dir().join("credentials.json"))?)
+            });
+            if let Err(e) = saved {
+                return a.error(&format!("That file doesn't look right:\n\n{e}"));
+            }
+            a.ui().set_setup(false);
+            a.connect();
+        });
     }
 
     fn sign_out(&self) {
-        if self.working() {
+        if self.working() || self.dialogs.get() > 0 {
             return;
         }
         auth::sign_out(&TokenStore::default());
@@ -353,60 +395,77 @@ impl App {
         *self.google.borrow_mut() = None;
         self.ui().set_account("Signed out".into());
         self.ui().set_sync_enabled(false);
+        fn again(a: &App) {
+            a.ask("Signed out. Sign in (possibly with another account) now?", |a, yes| {
+                if yes {
+                    a.connect();
+                }
+            });
+        }
         let profiles = cdp::profile_dir(""); // all browsers' profiles
-        if profiles.exists() && ask("Also remove the Google sign-in of the built-in browser used for downloads?") {
-            let _ = std::fs::remove_dir_all(&profiles);
-            self.signin_state(Some(false), true);
+        if !profiles.exists() {
+            return again(self);
         }
-        if ask("Signed out. Sign in (possibly with another account) now?") {
-            self.connect();
-        }
+        self.ask(
+            "Also remove the Google sign-in of the built-in browser used for downloads?\n\nThen you must sign in for downloads again.",
+            move |a, yes| {
+                if !yes {
+                    return again(a);
+                }
+                aside(move || std::fs::remove_dir_all(&profiles), |a, _| {
+                    a.signin_state(Some(false), true);
+                    again(a);
+                });
+            },
+        );
     }
 
     fn browser_sign_in(&self) {
         if self.working() {
-            info("Wait until the current sync has finished (or press Stop).");
-            return;
+            return self.info("Wait until the current sync has finished (or press Stop).");
         }
         let path = self.s("browser_path");
-        let name = match cdp::open_sign_in(&path) {
-            Ok(n) => n,
-            Err(e) => return error(&e.to_string()), // no Chromium browser, or Firefox chosen
+        let name = match cdp::find_browser(&path) {
+            Ok((n, _)) => py_title(&n),
+            Err(e) => return self.error(&e.to_string()), // no Chromium browser, or Firefox chosen
         };
         let who = Some(self.email.borrow().clone()).filter(|e| !e.is_empty()).unwrap_or("your university account".into());
-        info(&format!(
-            "A {} window opened. Sign in to Google there with {who}.\n\nClick OK after you have signed in and closed that window.",
-            py_title(&name)
+        self.status(&format!("Sign in to Google in the {name} window, then close that window."));
+        self.log(&format!(
+            "A {name} window opens. Sign in to Google there with {who}, then close that window (within 3 minutes). Cancel closes it too."
         ));
-        self.ui().set_signin_state(3);
-        self.run_bg(move || {
-            let checked = cdp::find_browser(&path).and_then(|(_, exe)| {
-                let s = cdp::Session::start(&cdp::Config::new(&exe), &cdp::spawn)?;
-                s.is_signed_in()
-            });
-            post(Msg::SigninChecked(*checked.as_ref().unwrap_or(&false)));
-            checked.map(|_| ()) // e.g. the window is still open: shown as a warning
+        let stop = self.stop.clone();
+        self.run_bg("Cancel", "Sign-in for downloads cancelled.", move || {
+            post(Msg::SigninChecked(cdp::sign_in(&path, &stop, auth::SIGN_IN_WAIT)?));
+            Ok(())
         });
+        self.ui().set_signin_state(3);
     }
 
     fn choose_browser(&self) {
-        let picked = rfd::FileDialog::new()
+        let Some(d) = self.picker() else { return };
+        let d = d
             .set_title("Choose a Chromium-based browser (Edge, Chrome, Brave, Chromium, Vivaldi)")
-            .add_filter(if cfg!(windows) { "Programs" } else { "All files" }, if cfg!(windows) { &["exe"] } else { &["*"] })
-            .pick_file();
-        let Some(p) = picked else {
-            if !self.s("browser_path").is_empty() && ask("Go back to finding the browser automatically?") {
-                self.set("browser_path", json!(""));
-                self.refresh_browser();
+            .add_filter(if cfg!(windows) { "Programs" } else { "All files" }, if cfg!(windows) { &["exe"] } else { &["*"] });
+        self.dialog(move || d.pick_file(), |a, picked| {
+            let Some(p) = picked else {
+                if !a.s("browser_path").is_empty() {
+                    a.ask("Go back to finding the browser automatically?", |a, yes| {
+                        if yes {
+                            a.set("browser_path", json!(""));
+                            a.refresh_browser();
+                        }
+                    });
+                }
+                return;
+            };
+            let p = p.to_string_lossy().into_owned();
+            if let Err(e) = cdp::check_browser(&p) {
+                return a.error(&e.to_string());
             }
-            return;
-        };
-        let p = p.to_string_lossy().into_owned();
-        if let Err(e) = cdp::check_browser(&p) {
-            return error(&e.to_string());
-        }
-        self.set("browser_path", json!(p));
-        self.refresh_browser();
+            a.set("browser_path", json!(p));
+            a.refresh_browser();
+        });
     }
 
     /// Which browser the built-in mode uses and its last known sign-in state.
@@ -461,7 +520,13 @@ impl App {
                     });
                 }
             }
-            Msg::SigninChecked(ok) => self.signin_state(Some(ok), true),
+            Msg::SigninChecked(ok) => {
+                self.signin_state(Some(ok), true);
+                self.busy(false);
+                let msg = if ok { "Signed in for downloads. Press Sync now." } else { "Not signed in for downloads. Click “Sign in to Google for downloads…” to try again." };
+                self.status(msg);
+                self.log(msg);
+            }
             Msg::NotSignedIn(m) => {
                 self.busy(false);
                 self.signin_state(Some(false), true);
@@ -469,8 +534,12 @@ impl App {
                 self.log(&m);
                 if self.auto {
                     self.close_later(3000);
-                } else if ask(&format!("{m}\n\nOpen the sign-in window now?")) {
-                    self.browser_sign_in();
+                } else {
+                    self.ask(&format!("{m}\n\nOpen the sign-in window now?"), |a, yes| {
+                        if yes {
+                            a.browser_sign_in();
+                        }
+                    });
                 }
             }
             Msg::ModeSwitched(mode) => {
@@ -479,9 +548,9 @@ impl App {
                 if !self.auto && mode == "chromium" {
                     self.signin_state(Some(true), true);
                     let name = py_title(&self.browser_name.borrow());
-                    info(&format!(
+                    self.log(&format!(
                         "Your university blocks apps from reading Google Drive, so Classroom Sync now downloads through its own \
-                         hidden copy of {}, signed in to your account.\n\nNothing opens on screen. Only new files are downloaded on later syncs.",
+                         hidden copy of {}, signed in to your account. Nothing opens on screen. Only new files are downloaded on later syncs.",
                         if name.is_empty() { "your browser".to_string() } else { name }
                     ));
                 }
@@ -496,31 +565,32 @@ impl App {
                     self.close_later(1500);
                 }
             }
-            Msg::Cancelled => {
+            Msg::Cancelled(status) => {
                 self.busy(false);
-                self.status("Stopped. Press Sync again to continue where it left off.");
-                self.log("Stopped.");
+                self.status(status);
+                self.log(status);
             }
             Msg::SetupError(m) => {
                 let connected = self.google.borrow().is_some();
-                self.status(if connected { "Sync stopped — see the message." } else { "Not connected." });
+                self.status(if connected { "Stopped — see the message." } else { "Not connected." });
                 self.log(&m);
-                self.ui().set_stop_enabled(false);
-                self.ui().set_sync_enabled(connected);
+                self.busy(false);
                 if self.auto {
                     self.close_later(3000); // also with no credentials.json: no wizard at login (bug d5)
                 } else if paths::client_secrets_path().is_none() {
                     self.ui().set_setup(true);
                 } else {
-                    warn(&m);
+                    self.warn(&m);
                 }
             }
-            Msg::Error(m) => {
+            Msg::Error(kind, m) => {
                 self.busy(false);
                 self.status("Something went wrong — see the log below.");
-                self.log(&format!("ERROR: {m}"));
+                self.log(&format!("ERROR: {kind}: {m}"));
                 if self.auto {
                     self.close_later(3000);
+                } else {
+                    self.error(&m);
                 }
             }
         }
@@ -550,11 +620,14 @@ fn wire(ui: &AppWindow) {
         }
     });
     ui.on_browse(with_app(|a| {
-        let start = a.s("output");
-        if let Some(p) = rfd::FileDialog::new().set_title("Where should courses be saved?").set_directory(&start).pick_folder() {
-            a.ui().set_output(p.to_string_lossy().as_ref().into());
-            a.save_out();
-        }
+        let Some(d) = a.picker() else { return };
+        let d = d.set_title("Where should courses be saved?").set_directory(a.s("output"));
+        a.dialog(move || d.pick_folder(), |a, picked| {
+            if let Some(p) = picked {
+                a.ui().set_output(p.to_string_lossy().as_ref().into());
+                a.save_out();
+            }
+        });
     }));
     ui.on_open_folder(with_app(|a| win::open_path(&PathBuf::from(a.ui().get_output().as_str()))));
     ui.on_tick_all(|on| {
@@ -623,6 +696,29 @@ fn wire(ui: &AppWindow) {
     ui.on_stop(with_app(App::stop_sync));
 }
 
+fn build(ui: &AppWindow, auto: bool, settings: Settings, logfile: Arc<LogFile>) -> Rc<App> {
+    let app = Rc::new(App {
+        ui: ui.as_weak(),
+        auto,
+        settings: RefCell::new(settings),
+        logfile,
+        courses: RefCell::new(vec![]),
+        course_model: Rc::new(VecModel::default()),
+        log_model: Rc::new(VecModel::default()),
+        google: RefCell::new(None),
+        email: RefCell::new(String::new()),
+        browser_name: RefCell::new(String::new()),
+        worker: RefCell::new(None),
+        stop: Stop::new(),
+        dialogs: Cell::new(0),
+    });
+    ui.set_courses(ModelRc::from(app.course_model.clone()));
+    ui.set_log(ModelRc::from(app.log_model.clone()));
+    APP.with(|a| *a.borrow_mut() = Some(app.clone()));
+    wire(ui);
+    app
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     paths::load_dotenv();
     let auto = std::env::args().skip(1).any(|a| a == "--auto");
@@ -639,30 +735,19 @@ fn main() -> Result<(), slint::PlatformError> {
         let _ = std::fs::write(config.join("credentials.json"), include_bytes!(env!("CLASSROOM_SYNC_BUNDLE")));
     }
     let settings = Settings::load(&config);
+    let logfile = Arc::new(LogFile::open(&config));
+    let trace_to = logfile.clone();
+    classroom_core::set_trace(Arc::new(move |s| trace_to.write(&format!("· {s}"))));
+    classroom_core::trace(&format!("Started, version {}", env!("CARGO_PKG_VERSION")));
+    let browser_path = settings.str("browser_path");
+    std::thread::spawn(move || cdp::close_leftovers(&browser_path));
     let start_theme = winit_theme(index_of(&THEMES, &settings.str("theme")));
     slint::BackendSelector::new()
         .with_winit_window_attributes_hook(move |a| a.with_theme(start_theme)) // the title bar from the first frame
         .select()?;
     let ui = AppWindow::new()?;
     ui.set_start_height(height);
-    let app = Rc::new(App {
-        ui: ui.as_weak(),
-        auto,
-        settings: RefCell::new(settings),
-        logfile: LogFile::open(&config),
-        courses: RefCell::new(vec![]),
-        course_model: Rc::new(VecModel::default()),
-        log_model: Rc::new(VecModel::default()),
-        google: RefCell::new(None),
-        email: RefCell::new(String::new()),
-        browser_name: RefCell::new(String::new()),
-        worker: RefCell::new(None),
-        stop: Stop::new(),
-    });
-    ui.set_courses(ModelRc::from(app.course_model.clone()));
-    ui.set_log(ModelRc::from(app.log_model.clone()));
-    APP.with(|a| *a.borrow_mut() = Some(app.clone()));
-    wire(&ui);
+    let app = build(&ui, auto, settings, logfile);
     app.load_settings_into_ui();
     app.refresh_browser();
     if paths::client_secrets_path().is_some() {
@@ -674,6 +759,75 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_setup(true);
     }
     ui.run()?;
+    // the window is gone: let the worker close our browser properly; what's left dies with us
+    app.stop.set();
+    let end = Instant::now() + Duration::from_secs(5);
+    while app.working() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     APP.with(|a| a.borrow_mut().take()); // drop the App before the window
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use classroom_core::google::Endpoints;
+
+    /// The bug of DIAGNOSIS.md: whatever the worker waits for, the window must keep running.
+    #[test]
+    fn the_window_stays_free_while_google_is_slow_and_stop_ends_the_sync() {
+        i_slint_backend_testing::init_integration_test_with_system_time();
+        let mut b = [0u8; 8];
+        getrandom::fill(&mut b).unwrap();
+        let dir = std::env::temp_dir().join(format!("cs-app-{}", u64::from_le_bytes(b)));
+        std::fs::create_dir_all(&dir).unwrap();
+        // a Classroom that takes every request and never answers
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}/", l.local_addr().unwrap().port());
+        std::thread::spawn(move || l.incoming().collect::<Vec<_>>());
+
+        let ui = AppWindow::new().unwrap();
+        let app = build(&ui, false, Settings::load(&dir), Arc::new(LogFile::open(&dir)));
+        app.set("output", json!(dir.join("out").to_string_lossy()));
+        app.ui().set_output(dir.join("out").to_string_lossy().as_ref().into());
+        app.set("download_method", json!("api"));
+        let session = auth::Session::with_access_token("t", google::agent()).stop(&app.stop);
+        let ep = Endpoints { classroom: base.clone(), drive: base.clone(), userinfo: base };
+        *app.google.borrow_mut() = Some(Arc::new(Google::with_endpoints(session, ep)));
+        app.populate_courses(vec![Course { id: "1".into(), name: "A".into(), section: None, course_state: None }]);
+
+        // a message box that stays open until the sync has ended
+        let (close_box, open_box) = std::sync::mpsc::channel::<()>();
+        let mut open_box = Some(open_box);
+        let ticks = Cell::new(0);
+        let timer = slint::Timer::default();
+        let (a, start) = (app.clone(), Instant::now());
+        timer.start(slint::TimerMode::Repeated, Duration::from_millis(20), move || {
+            ticks.set(ticks.get() + 1);
+            match ticks.get() {
+                1 => a.ui().invoke_sync(),
+                10 => {
+                    assert!(a.working() && a.ui().get_stop_enabled() && !a.ui().get_sync_enabled());
+                    a.handle(Msg::ModeSwitched("chromium".into())); // used to open a message box right here
+                    let b = open_box.take().unwrap();
+                    a.dialog(move || b.recv_timeout(Duration::from_secs(60)).is_ok(), |_, _| {});
+                }
+                30 => {
+                    assert!(a.working() && a.dialogs.get() == 1, "20 ticks while Google is silent and the box is open");
+                    a.ui().invoke_stop();
+                }
+                n if n > 30 && a.ui().get_sync_enabled() => {
+                    assert_eq!(a.dialogs.get(), 1);
+                    let _ = close_box.send(());
+                    slint::quit_event_loop().unwrap();
+                }
+                _ => assert!(start.elapsed() < Duration::from_secs(30), "Stop didn't end the sync"),
+            }
+        });
+        slint::run_event_loop_until_quit().unwrap();
+        assert!(app.ui().get_status().starts_with("Stopped"), "{}", app.ui().get_status());
+        APP.with(|a| a.borrow_mut().take());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

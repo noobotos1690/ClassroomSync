@@ -27,4 +27,5 @@ slint-build = "1.19"
 winresource = "0.1"
 
 [dev-dependencies]
+i-slint-backend-testing = { version = "1.19", default-features = false }
 getrandom = "0.3"

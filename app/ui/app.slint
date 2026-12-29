@@ -96,6 +96,7 @@ export component AppWindow inherits Window {
     in property <float> progress;
     in property <bool> sync-enabled;
     in property <bool> stop-enabled;
+    in property <string> stop-text: "Stop"; // "Cancel" while signing in
     in property <[string]> log;
     in property <int> log-serial; // bumped after new lines: scroll to the end
 
@@ -376,7 +377,7 @@ export component AppWindow inherits Window {
                 clicked => { root.sync(); }
             }
             Button {
-                text: "Stop";
+                text: root.stop-text;
                 enabled: root.stop-enabled;
                 clicked => { root.stop(); }
             }
