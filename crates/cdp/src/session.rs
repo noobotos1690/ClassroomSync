@@ -1,11 +1,12 @@
 //! A hidden browser on our profile, driven over CDP (port of `CDPSession`). Dropping a
 //! [`Session`] closes the browser; on Windows a Job Object also kills it if the app dies.
 
-use crate::{COMMON_FLAGS, browser_name, profile_dir};
+use crate::{COMMON_FLAGS, SIGN_IN_URL, browser_name, leftovers, profile_dir};
 use base64::Engine;
 use classroom_core::engine::{self, Answer};
 use classroom_core::sync::{Browser, Got, NOT_SIGNED_IN};
-use classroom_core::{Error, Result, Stop, paths};
+use classroom_core::naming::py_title;
+use classroom_core::{Error, Result, Stop, paths, trace};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::net::{Shutdown, TcpStream};
@@ -29,7 +30,6 @@ pub const LEAN_FLAGS: [&str; 8] = [
     "--disable-features=Translate,MediaRouter,OptimizationHints",
 ];
 const WANTED_EVENTS: [&str; 3] = ["Browser.downloadWillBegin", "Browser.downloadProgress", "Page.loadEventFired"];
-const STILL_OPEN: &str = "The Classroom Sync browser window is still open (or still syncing). Close it, then try again.";
 
 // What a Google page says about the file it stands in for, read by its structure (Google
 // translates the words): the virus-scan warning's form and older pages' links lead on to the
@@ -116,6 +116,7 @@ pub fn spawn(args: &[String]) -> std::io::Result<Box<dyn Process>> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()?;
+    trace(&format!("Browser started: {} (pid {})", args[0], child.id()));
     #[cfg(windows)]
     let _job = job::Job::kill_on_close(&child);
     Ok(Box::new(Real {
@@ -204,6 +205,63 @@ struct Shared {
     cv: Condvar,
 }
 
+/// Makes sure no browser runs on our profile: closes one left behind, then clears its lock file.
+fn free_profile(cfg: &Config) -> Result<()> {
+    std::fs::create_dir_all(&cfg.profile)?;
+    leftovers::close(&cfg.profile, &cfg.exe, true);
+    // Windows keeps this file locked while a browser runs on the profile
+    match std::fs::remove_file(cfg.profile.join("lockfile")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            let name = py_title(&browser_name(&cfg.exe));
+            Err(Error::Setup(format!(
+                "Browser profile in use: close {name} and retry.\n\n\
+                 A {name} window opened by Classroom Sync (or a sync in another Classroom Sync) is still using it."
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A normal window on our profile for the user to sign in by hand. Returns when they have closed
+/// it (true) or `wait` is over (false). In every case, Stop included, the browser is closed.
+pub fn sign_in_window(cfg: &Config, spawn: &Spawn, stop: &Stop, wait: Duration) -> Result<bool> {
+    free_profile(cfg)?;
+    let mut args = vec![cfg.exe.clone(), format!("--user-data-dir={}", cfg.profile.display())];
+    args.extend(COMMON_FLAGS.map(String::from));
+    args.push(SIGN_IN_URL.into());
+    trace("Browser sign-in: opening the window");
+    let mut proc = spawn(&args)?;
+    let deadline = Instant::now() + wait;
+    let (mut seen, mut idle) = (false, None);
+    let r = loop {
+        // The window counts, not the process: browsers can keep running in the background, and an
+        // updated one replaces its own process at the start.
+        let pids = leftovers::browsers(&cfg.profile, &cfg.exe, true);
+        let open = leftovers::has_window(&pids);
+        seen |= open;
+        if open || !(seen || (pids.is_empty() && proc.exited())) {
+            idle = None;
+        } else if idle.get_or_insert_with(Instant::now).elapsed() > Duration::from_millis(1500) {
+            break Ok(true);
+        }
+        if stop.is_set() {
+            break Err(Error::Cancelled);
+        }
+        if Instant::now() > deadline {
+            break Ok(false);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    trace(match r {
+        Ok(true) => "Browser sign-in: window closed",
+        Ok(false) => "Browser sign-in: timed out",
+        Err(_) => "Browser sign-in: cancelled",
+    });
+    leftovers::close(&cfg.profile, &cfg.exe, true);
+    proc.kill();
+    r
+}
+
 /// A running hidden browser. Thread-safe: parallel downloads share one session.
 pub struct Session {
     pub staging: PathBuf,
@@ -213,6 +271,7 @@ pub struct Session {
     reader: Option<JoinHandle<()>>,
     ua: String,
     fetch_tabs: Mutex<HashMap<String, Option<String>>>, // origin → sessionId of a tab parked there
+    stop: Stop,
 }
 
 fn loaded(ev: &Value, sid: &str) -> bool {
@@ -228,13 +287,10 @@ fn secs(s: f64) -> Duration {
 }
 
 impl Session {
-    pub fn start(cfg: &Config, spawn: &Spawn) -> Result<Session> {
-        std::fs::create_dir_all(&cfg.profile)?;
-        // Windows keeps this file locked while a browser runs on the profile
-        match std::fs::remove_file(cfg.profile.join("lockfile")) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(Error::Setup(STILL_OPEN.into())),
-            _ => {}
-        }
+    /// `stop` ends the start and every wait of the session.
+    pub fn start(cfg: &Config, spawn: &Spawn, stop: &Stop) -> Result<Session> {
+        stop.check()?;
+        free_profile(cfg)?;
         let port_file = cfg.profile.join("DevToolsActivePort");
         let _ = std::fs::remove_file(&port_file);
         let staging = paths::config_dir().join("browser-downloads");
@@ -251,9 +307,10 @@ impl Session {
         }
         args.push("about:blank".into());
         let mut proc = spawn(&args)?;
-        let (reader, writer) = match connect(&port_file, proc.as_mut()) {
+        let (reader, writer) = match connect(&port_file, proc.as_mut(), stop) {
             Ok(c) => c,
             Err(e) => {
+                trace(&format!("Browser: {e}"));
                 proc.kill();
                 return Err(e);
             }
@@ -272,6 +329,7 @@ impl Session {
             reader: Some(reader),
             ua: String::new(),
             fetch_tabs: Mutex::new(HashMap::new()),
+            stop: stop.clone(),
         };
         let dir = s.staging.to_string_lossy().into_owned();
         s.send("Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": dir, "eventsEnabled": true}), None)?;
@@ -326,7 +384,7 @@ impl Session {
     }
 
     fn send(&self, method: &str, params: Value, session: Option<&str>) -> Result<Value> {
-        self.send_t(method, params, session, 30.0, None)
+        self.send_t(method, params, session, 30.0, Some(&self.stop))
     }
 
     fn wait_event(&self, matches: impl Fn(&Value) -> bool, timeout: f64, stop: Option<&Stop>) -> Result<Option<Value>> {
@@ -356,7 +414,7 @@ impl Session {
                 self.send("Network.setUserAgentOverride", json!({"userAgent": self.ua}), Some(&sid))?;
             }
             self.send("Page.enable", json!({}), Some(&sid))?; // for Page.loadEventFired
-            self.call("Page.navigate", json!({"url": url}), Some(&sid), timeout, None)?; // no answer: a download may still begin
+            self.call("Page.navigate", json!({"url": url}), Some(&sid), timeout, Some(&self.stop))?; // no answer: a download may still begin
             Ok(sid)
         })();
         match sid {
@@ -404,7 +462,7 @@ impl Session {
     /// Where url ends up after its redirects (in a hidden tab, closed again).
     pub fn resolve(&self, url: &str) -> Result<String> {
         let (tid, sid) = self.open(url, 30.0)?;
-        let r = self.wait_event(|e| loaded(e, &sid), 30.0, None).and_then(|_| self.url_of(&tid));
+        let r = self.wait_event(|e| loaded(e, &sid), 30.0, Some(&self.stop)).and_then(|_| self.url_of(&tid));
         self.close_tab(&tid, &sid);
         r
     }
@@ -428,7 +486,7 @@ impl Session {
             if !tabs.contains_key(&origin) {
                 let (tid, sid) = self.open(&format!("{origin}/robots.txt"), 30.0)?;
                 self.wait_event(|e| loaded(e, &sid), 30.0, stop)?;
-                let sid = if self.eval(&sid, "location.origin", 30.0, None)? == origin.as_str() {
+                let sid = if self.eval(&sid, "location.origin", 30.0, Some(&self.stop))? == origin.as_str() {
                     Some(sid)
                 } else {
                     self.close_tab(&tid, &sid); // redirected off the site
@@ -497,11 +555,11 @@ impl Session {
                     if ev.is_none() {
                         return Ok(None);
                     }
-                    let page = self.eval(sid, &page_state(), 30.0, None)?;
+                    let page = self.eval(sid, &page_state(), 30.0, Some(&self.stop))?;
                     let next = page["next"].as_str().unwrap_or_default();
                     if !next.is_empty() && hops < engine::MAX_HOPS && engine::same_site(next, url) {
                         hops += 1; // e.g. "Download anyway" on Drive's virus-scan warning
-                        self.call("Page.navigate", json!({"url": next}), Some(sid), 30.0, None)?;
+                        self.call("Page.navigate", json!({"url": next}), Some(sid), 30.0, Some(&self.stop))?;
                     } else if let Some(err) = page["error"].as_str().filter(|e| !e.is_empty()) {
                         return Err(Error::Refused(err.into()));
                     } else if let Some(status) = page["status"].as_u64().filter(|s| *s >= 400) {
@@ -524,7 +582,7 @@ impl Session {
 }
 
 /// Waits for DevToolsActivePort, then connects without an Origin header → (reader, writer).
-fn connect(port_file: &std::path::Path, proc: &mut dyn Process) -> Result<(WebSocket<TcpStream>, WebSocket<TcpStream>)> {
+fn connect(port_file: &std::path::Path, proc: &mut dyn Process, stop: &Stop) -> Result<(WebSocket<TcpStream>, WebSocket<TcpStream>)> {
     let deadline = Instant::now() + Duration::from_secs(30);
     let lines = loop {
         let text = std::fs::read_to_string(port_file).unwrap_or_default();
@@ -537,12 +595,14 @@ fn connect(port_file: &std::path::Path, proc: &mut dyn Process) -> Result<(WebSo
                 "The browser closed right after starting. Close every Classroom Sync browser window and try again.".into(),
             ));
         }
+        stop.check()?;
         if Instant::now() > deadline {
             return Err(Error::Setup("The browser didn't start within 30 seconds.".into()));
         }
         std::thread::sleep(Duration::from_millis(200));
     };
     let port: u16 = lines[0].parse().map_err(|_| Error::Net(format!("odd DevToolsActivePort: {}", lines[0])))?;
+    trace(&format!("Browser: DevTools on 127.0.0.1:{port}"));
     let stream = TcpStream::connect(("127.0.0.1", port))?;
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     let (reader, _) = tungstenite::client(format!("ws://127.0.0.1:{port}{}", lines[1]), stream)
@@ -571,7 +631,8 @@ fn read_loop(mut ws: WebSocket<TcpStream>, shared: &Shared) {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = self.call("Browser.close", json!({}), None, 5.0, None); // a clean exit flushes cookies to disk
+        let patience = if self.stop.is_set() { 2.0 } else { 10.0 }; // someone waits for Stop
+        let _ = self.call("Browser.close", json!({}), None, patience / 2.0, None); // a clean exit flushes cookies to disk
         if let Ok(w) = self.writer.get_mut() {
             let _ = w.get_ref().shutdown(Shutdown::Both);
         }
@@ -580,7 +641,7 @@ impl Drop for Session {
         }
         let p = self.proc.get_mut().unwrap();
         for attempt in 0..2 {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + secs(patience);
             while !p.exited() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -589,6 +650,7 @@ impl Drop for Session {
             }
             p.kill();
         }
+        trace("Browser closed");
         let _ = std::fs::remove_dir_all(&self.staging);
     }
 }

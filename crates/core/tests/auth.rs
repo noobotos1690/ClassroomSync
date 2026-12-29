@@ -2,9 +2,10 @@
 
 use base64::Engine;
 use classroom_core::auth::{self, Client, TokenStore};
-use classroom_core::{google, paths};
+use classroom_core::{Error, Stop, google, paths};
 use sha2::Digest;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 static LOCK: Mutex<()> = Mutex::new(()); // %APPDATA% is process-wide
 
@@ -64,7 +65,7 @@ fn loopback_sign_in_with_pkce_tolerates_the_legacy_scope_alias() {
     ))
     .unwrap();
     let challenge = Mutex::new(String::new());
-    let (stored, (access, _)) = auth::sign_in(&client, &google::agent(), |url| {
+    let (stored, (access, _)) = auth::sign_in(&client, &google::agent(), &Stop::new(), auth::SIGN_IN_WAIT, |url| {
         assert!(url.starts_with("https://accounts.google.com/o/oauth2/auth?"));
         assert_eq!(param(url, "scope"), auth::SCOPES.join(" "));
         assert_eq!((param(url, "access_type"), param(url, "code_challenge_method")), ("offline".into(), "S256".into()));
@@ -84,6 +85,76 @@ fn loopback_sign_in_with_pkce_tolerates_the_legacy_scope_alias() {
     assert_eq!((field("grant_type"), field("code")), ("authorization_code".into(), "4/abc".into()));
     let digest = sha2::Sha256::digest(field("code_verifier").as_bytes());
     assert_eq!(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest), *challenge.lock().unwrap());
+}
+
+/// A sign-in where the browser's answer is `back` (None: it never comes back).
+fn sign_in(wait: Duration, stop: &Stop, back: Option<&'static str>) -> (Error, u16) {
+    let client = Client::from_json(
+        r#"{"installed": {"client_id": "cid", "client_secret": "sec", "auth_uri": "https://accounts.google.com/a",
+            "token_uri": "http://127.0.0.1:9/token"}}"#,
+    )
+    .unwrap();
+    let port = std::sync::atomic::AtomicU16::new(0);
+    let e = auth::sign_in(&client, &google::agent(), stop, wait, |url| {
+        let to = param(url, "redirect_uri");
+        port.store(to.trim_end_matches('/').rsplit(':').next().unwrap().parse().unwrap(), std::sync::atomic::Ordering::SeqCst);
+        if let Some(back) = back {
+            let url = format!("{to}?state={}&{back}", param(url, "state"));
+            std::thread::spawn(move || google::agent().get(&url).call().map(|_| ()));
+        }
+    })
+    .err()
+    .expect("no sign-in");
+    (e, port.into_inner())
+}
+
+#[test]
+fn a_sign_in_that_never_comes_back_times_out_and_closes_its_server() {
+    let start = Instant::now();
+    let (e, port) = sign_in(Duration::from_millis(500), &Stop::new(), None);
+    assert!(e.is_setup() && e.to_string().starts_with("Sign-in timed out"), "{e}");
+    assert!(start.elapsed() < Duration::from_secs(3));
+    std::thread::sleep(Duration::from_millis(300)); // tiny_http's accept thread ends
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err(), "still listening");
+}
+
+#[test]
+fn cancel_ends_a_waiting_sign_in() {
+    let (stop, start) = (Stop::new(), Instant::now());
+    let s2 = stop.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        s2.set();
+    });
+    let (e, _) = sign_in(auth::SIGN_IN_WAIT, &stop, None);
+    assert!(matches!(e, Error::Cancelled), "{e}");
+    assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn a_school_block_in_the_redirect_is_explained() {
+    let (e, _) = sign_in(auth::SIGN_IN_WAIT, &Stop::new(), Some("error=admin_policy_enforced"));
+    assert!(e.is_setup() && e.to_string().starts_with(auth::BLOCKED), "{e}");
+    let (e, _) = sign_in(auth::SIGN_IN_WAIT, &Stop::new(), Some("error=access_denied"));
+    assert!(e.is_setup() && e.to_string().contains("school admin setting"), "{e}");
+}
+
+#[test]
+fn a_school_block_on_the_saved_sign_in_does_not_open_the_browser_again() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = temp_appdata();
+    let token = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let uri = format!("http://127.0.0.1:{}/token", token.server_addr().to_ip().unwrap().port());
+    std::thread::spawn(move || {
+        let answer = r#"{"error": "admin_policy_enforced", "error_description": "blocked"}"#;
+        token.recv().unwrap().respond(tiny_http::Response::from_string(answer).with_status_code(403)).unwrap();
+    });
+    std::fs::write(dir.join("token-v2.json"), format!(
+        r#"{{"token": "t", "refresh_token": "r", "token_uri": "{uri}", "client_id": "cid", "client_secret": "sec", "scopes": []}}"#
+    )).unwrap();
+    // interactive, but with no credentials.json: a new sign-in would fail with another message
+    let e = auth::get_credentials(true, &TokenStore { keyring: false }, google::agent(), &Stop::new()).err().unwrap();
+    assert!(e.is_setup() && e.to_string().starts_with(auth::BLOCKED), "{e}");
 }
 
 #[test]

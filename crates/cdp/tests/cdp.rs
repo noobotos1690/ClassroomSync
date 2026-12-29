@@ -114,7 +114,11 @@ fn handle(f: &F, msg: &Value) -> (Value, Vec<Value>, bool) {
                 } else if url.contains("needs-login") {
                     url = "https://accounts.google.com/ServiceLogin?continue=x".into();
                 }
+                let loads = !url.contains("never-loads");
                 d.urls.insert(tid.clone(), url);
+                if !loads {
+                    return (json!({"frameId": tid}), after, false);
+                }
                 after.push(json!({"method": "Page.loadEventFired", "params": {"timestamp": 1}, "sessionId": sid}));
                 json!({"frameId": tid})
             }
@@ -223,7 +227,7 @@ impl T {
         }
     }
     fn session(&self) -> Result<Session, Error> {
-        Session::start(&Config { exe: "fake-edge.exe".into(), profile: self.profile.clone(), headless: true }, &self.spawn())
+        Session::start(&Config { exe: "fake-edge.exe".into(), profile: self.profile.clone(), headless: true }, &self.spawn(), &Stop::new())
     }
     fn last(&self) -> F {
         self.last.lock().unwrap().clone().unwrap()
@@ -338,6 +342,91 @@ fn stop_cancels_running_download() {
     assert_eq!(methods(&f).last().unwrap(), "Browser.close");
 }
 
+fn set_after(ms: u64) -> Stop {
+    let stop = Stop::new();
+    let s2 = stop.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(ms));
+        s2.set();
+    });
+    stop
+}
+
+#[test]
+fn stop_ends_the_waits_of_a_session() {
+    let t = setup();
+    let cfg = Config { exe: "x".into(), profile: t.profile.clone(), headless: true };
+    let s = Session::start(&cfg, &t.spawn(), &set_after(700)).unwrap();
+    let start = Instant::now();
+    assert!(matches!(s.resolve("https://never-loads/"), Err(Error::Cancelled)));
+    drop(s);
+    // a browser that never opens its DevTools port
+    let f: F = Default::default();
+    let spawn = |_: &[String]| Ok(Box::new(FakeProc(f.clone())) as Box<dyn Process>);
+    assert!(matches!(Session::start(&cfg, &spawn, &set_after(300)), Err(Error::Cancelled)));
+    assert!(f.lock().unwrap().killed);
+    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_stale_lock_file_is_cleared() {
+    let t = setup();
+    std::fs::create_dir_all(&t.profile).unwrap();
+    std::fs::write(t.profile.join("lockfile"), "").unwrap(); // left by a killed browser: nobody holds it
+    drop(t.session().unwrap());
+    assert!(!t.profile.join("lockfile").exists());
+}
+
+/// Stands in for a browser window: a process that holds the profile's lock file.
+#[cfg(windows)]
+fn holder(profile: &Path) -> std::io::Result<Box<dyn Process>> {
+    let lock = profile.join("lockfile");
+    let p = cdp::spawn(&[
+        POWERSHELL.into(), "-NoProfile".into(), "-Command".into(),
+        format!("$f = [IO.File]::Open('{}', 'Create', 'Write', 'Read'); Start-Sleep 60", lock.display()),
+    ])?;
+    let end = Instant::now() + Duration::from_secs(20);
+    while !lock.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(p)
+}
+#[cfg(windows)]
+const POWERSHELL: &str = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+
+#[cfg(windows)]
+#[test]
+fn a_leftover_browser_on_our_profile_is_closed_first() {
+    let t = setup();
+    std::fs::create_dir_all(&t.profile).unwrap();
+    let mut left = holder(&t.profile).unwrap();
+    assert!(!left.exited());
+    drop(Session::start(&Config { exe: POWERSHELL.into(), profile: t.profile.clone(), headless: true }, &t.spawn(), &Stop::new()).unwrap());
+    assert!(left.exited());
+}
+
+#[cfg(windows)]
+#[test]
+fn sign_in_window_ends_by_cancel_or_timeout_and_closes_its_browser() {
+    let t = setup();
+    let cfg = Config { exe: POWERSHELL.into(), profile: t.profile.clone(), headless: true };
+    let args = Mutex::new(vec![]);
+    let spawn = |a: &[String]| {
+        *args.lock().unwrap() = a.to_vec();
+        holder(&t.profile)
+    };
+    let long = Duration::from_secs(180);
+    assert!(matches!(cdp::sign_in_window(&cfg, &spawn, &set_after(100), long), Err(Error::Cancelled)));
+    assert!(std::fs::remove_file(t.profile.join("lockfile")).is_ok(), "the browser still runs");
+    let a = args.lock().unwrap().clone();
+    assert!(!a.iter().any(|x| x.contains("remote-debugging") || x.contains("headless")), "{a:?}"); // Google refuses those
+    assert!(!cdp::sign_in_window(&cfg, &spawn, &Stop::new(), Duration::from_millis(100)).unwrap());
+    assert!(std::fs::remove_file(t.profile.join("lockfile")).is_ok(), "the browser still runs");
+    // the user closes it
+    let gone = |_: &[String]| Ok(Box::new(FakeProc(Arc::new(Mutex::new(Fake { exited: true, ..Default::default() })))) as Box<dyn Process>);
+    assert!(cdp::sign_in_window(&cfg, &gone, &Stop::new(), long).unwrap());
+}
+
 #[test]
 fn parallel_downloads_are_matched_to_their_tab() {
     let t = setup();
@@ -361,7 +450,7 @@ fn a_failed_start_still_closes_the_browser() {
     let t = setup();
     // the browser exits before writing DevToolsActivePort
     let spawn = |_: &[String]| Ok(Box::new(FakeProc(Arc::new(Mutex::new(Fake { exited: true, ..Default::default() })))) as Box<dyn Process>);
-    let e = Session::start(&Config { exe: "x".into(), profile: t.profile.clone(), headless: true }, &spawn).err().unwrap();
+    let e = Session::start(&Config { exe: "x".into(), profile: t.profile.clone(), headless: true }, &spawn, &Stop::new()).err().unwrap();
     assert!(e.is_setup() && e.to_string().contains("closed right after starting"), "{e}");
 }
 
@@ -372,7 +461,7 @@ fn default_profile_is_per_browser() {
     let cfg = Config::new(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe");
     set_env("CLASSROOM_SYNC_HEADLESS", "1");
     assert_eq!(cfg.profile, cdp::profile_dir("brave"));
-    drop(Session::start(&cfg, &t.spawn()).unwrap());
+    drop(Session::start(&cfg, &t.spawn(), &Stop::new()).unwrap());
     let args = t.last().lock().unwrap().args.clone();
     assert!(args.contains(&format!("--user-data-dir={}", cdp::profile_dir("brave").display())));
     assert!(!args.contains(&"--headless=new".to_string()));
@@ -387,7 +476,7 @@ fn profile_in_use_is_refused() {
     // like Chromium: open without FILE_SHARE_DELETE, so nobody can delete it meanwhile
     let _held = std::fs::OpenOptions::new().write(true).create(true).share_mode(0x1 | 0x2).open(t.profile.join("lockfile")).unwrap();
     let e = t.session().err().unwrap();
-    assert!(e.is_setup() && e.to_string().contains("still open"), "{e}");
+    assert!(e.is_setup() && e.to_string().contains("Browser profile in use"), "{e}");
     assert_eq!(*t.launches.lock().unwrap(), 0);
 }
 
@@ -570,7 +659,7 @@ fn real_browser() {
     let profile = tmp().join("real-profile");
     let (_, exe) = cdp::find_browser("").unwrap();
     let cfg = Config { exe: exe.clone(), profile: profile.clone(), headless: true };
-    let s = Session::start(&cfg, &cdp::spawn).unwrap();
+    let s = Session::start(&cfg, &cdp::spawn, &Stop::new()).unwrap();
     let (path, name) = s.download(&format!("{base}/file"), None).unwrap().unwrap();
     assert_eq!((name.as_str(), std::fs::metadata(&path).unwrap().len()), ("Lecture 1.pdf", 5000));
     assert!(s.download(&format!("{base}/page"), None).unwrap().is_none());
@@ -589,7 +678,7 @@ fn real_browser() {
     assert_eq!(name, "Book.pdf");
     assert!(std::fs::read(path).unwrap() == big);
     assert!(matches!(engine::download(&fetch, &format!("{base}/quota"), "q", &tmp(), o()), Err(Error::Refused(m)) if m.contains("Too many users")));
-    assert!(Session::start(&cfg, &cdp::spawn).err().unwrap().is_setup()); // profile busy
+    assert!(Session::start(&cfg, &cdp::spawn, &Stop::new()).err().unwrap().is_setup()); // profile busy
     assert!(!s.is_signed_in().unwrap()); // fresh profile (needs internet)
     drop(s);
     assert!(std::fs::remove_file(profile.join("lockfile")).is_ok() || !profile.join("lockfile").exists()); // browser gone

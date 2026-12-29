@@ -374,7 +374,7 @@ impl BrowserProvider for P {
     fn sandboxed(&self, exe: &str) -> bool {
         exe.contains("/snap/")
     }
-    fn start(&self, exe: &str) -> Result<Box<dyn Browser>> {
+    fn start(&self, exe: &str, _stop: &Stop) -> Result<Box<dyn Browser>> {
         let s = Arc::new(Sess { exe: exe.into(), ..Default::default() });
         self.0.instances.lock().unwrap().push(s.clone());
         Ok(Box::new(FakeBrowser { s, p: self.0.clone() }))

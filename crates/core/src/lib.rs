@@ -98,6 +98,20 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Log sink shared with worker threads.
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 
+static TRACE: std::sync::OnceLock<Log> = std::sync::OnceLock::new();
+
+/// Where [`trace`] lines go (the app: sync.log). Without it they are dropped.
+pub fn set_trace(log: Log) {
+    let _ = TRACE.set(log);
+}
+
+/// One technical step for the log file. Never pass tokens, codes, client secrets or a URL's query.
+pub fn trace(line: &str) {
+    if let Some(log) = TRACE.get() {
+        log(line);
+    }
+}
+
 /// The Stop button: checked between items, files and download pieces.
 #[derive(Clone, Default, Debug)]
 pub struct Stop(Arc<AtomicBool>);

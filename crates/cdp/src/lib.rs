@@ -3,19 +3,21 @@
 //! Downloads go through a dedicated, hidden profile of an installed Chromium-based browser
 //! (Edge, Chrome, Brave, Chromium, Vivaldi), driven over the Chrome DevTools Protocol. For
 //! accounts whose Workspace admin blocks the Drive API. The user signs in to Google once, by
-//! hand, in a normal window on our own profile ([`open_sign_in`]); syncs then run that profile
+//! hand, in a normal window on our own profile ([`sign_in`]); syncs then run that profile
 //! headless with a localhost-only debugging port.
 //!
 //! Never bundles or downloads a browser, never touches the user's own profiles, and only uses
 //! generic Chromium flags. Firefox can't be used (no CDP).
 
+mod leftovers;
 mod session;
 
-pub use session::{Config, Process, Session, Spawn, spawn};
+pub use session::{Config, Process, Session, Spawn, sign_in_window, spawn};
 
 use classroom_core::sync::{Browser, BrowserProvider};
-use classroom_core::{Error, Result, paths};
+use classroom_core::{Error, Result, Stop, paths};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const WIN_APP_PATHS: [&str; 5] = ["msedge.exe", "chrome.exe", "brave.exe", "chromium.exe", "vivaldi.exe"];
 pub const WIN_DIRS: [(&str, &str); 5] = [
@@ -210,19 +212,26 @@ pub fn profile_dir(name: &str) -> PathBuf {
     if name.is_empty() { d } else { d.join(name) }
 }
 
-/// A normal window on our profile for the user to sign in by hand; returns the browser name.
-/// Not tied to the app: it stays open when the app closes.
-pub fn open_sign_in(preferred: &str) -> Result<String> {
-    let (name, exe) = find_browser(preferred)?;
-    std::process::Command::new(&exe)
-        .arg(format!("--user-data-dir={}", profile_dir(&name).display()))
-        .args(COMMON_FLAGS)
-        .arg(SIGN_IN_URL)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    Ok(name)
+/// Sign-in for downloads: shows a window on our profile, waits until the user has closed it (at
+/// most `wait`), then asks a hidden browser whether Google knows them now.
+pub fn sign_in(preferred: &str, stop: &Stop, wait: Duration) -> Result<bool> {
+    let cfg = Config::new(&find_browser(preferred)?.1);
+    let closed = sign_in_window(&cfg, &spawn, stop, wait)?;
+    let ok = Session::start(&cfg, &spawn, stop)?.is_signed_in()?;
+    if !ok && !closed {
+        return Err(Error::Setup(format!(
+            "Sign-in timed out.\n\nTry again, and finish signing in within {} minutes.",
+            wait.as_secs() / 60
+        )));
+    }
+    Ok(ok)
+}
+
+/// At startup: closes browsers an earlier run left behind on our profiles (never the user's own).
+pub fn close_leftovers(preferred: &str) {
+    for d in std::fs::read_dir(profile_dir("")).into_iter().flatten().flatten() {
+        leftovers::close(&d.path(), preferred, false);
+    }
 }
 
 /// The Syncer's way in: finds the browser and starts hidden sessions.
@@ -235,7 +244,7 @@ impl BrowserProvider for Cdp {
     fn sandboxed(&self, exe: &str) -> bool {
         sandboxed(exe)
     }
-    fn start(&self, exe: &str) -> Result<Box<dyn Browser>> {
-        Ok(Box::new(Session::start(&Config::new(exe), &spawn)?))
+    fn start(&self, exe: &str, stop: &Stop) -> Result<Box<dyn Browser>> {
+        Ok(Box::new(Session::start(&Config::new(exe), &spawn, stop)?))
     }
 }

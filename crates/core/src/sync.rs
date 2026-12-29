@@ -120,7 +120,8 @@ pub trait BrowserProvider {
     /// (name, exe); Err(NoBrowser) or Err(Setup) for Firefox.
     fn find(&self, preferred: &str) -> Result<(String, String)>;
     fn sandboxed(&self, exe: &str) -> bool;
-    fn start(&self, exe: &str) -> Result<Box<dyn Browser>>;
+    /// `stop` also ends the start itself and every wait of the session.
+    fn start(&self, exe: &str, stop: &Stop) -> Result<Box<dyn Browser>>;
 }
 
 #[derive(Clone, Debug)]
@@ -437,7 +438,7 @@ impl<'a> Syncer<'a> {
             self.say("  ! This is a snap/flatpak build: its sandbox may block the profile or download \
                       folders. Prefer the distribution's regular package, or set CLASSROOM_SYNC_BROWSER_PATH.");
         }
-        let session = p.start(&exe)?;
+        let session = p.start(&exe, &self.stop)?;
         let signed_in = session.is_signed_in();
         self.cdp = Some(session); // closed in run()
         if !signed_in? {

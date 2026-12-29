@@ -1,7 +1,7 @@
 //! `classroom-sync` — download Google Classroom for offline use (the Python CLI's flags).
 //! The download method comes from CLASSROOM_SYNC_MODE (default auto).
 
-use classroom_core::{Error, Options, Syncer, auth, google, paths};
+use classroom_core::{Error, Options, Stop, Syncer, auth, google, paths};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -62,7 +62,7 @@ fn parse(argv: impl IntoIterator<Item = String>) -> Result<Args, String> {
 }
 
 fn run(a: Args) -> Result<(), Error> {
-    let session = auth::get_credentials(true, &auth::TokenStore::default(), google::agent())?;
+    let session = auth::get_credentials(true, &auth::TokenStore::default(), google::agent(), &Stop::new())?;
     let g = google::Google::new(session);
     let mut courses = google::list_courses(&g, a.include_archived)?;
     if !a.course.is_empty() {

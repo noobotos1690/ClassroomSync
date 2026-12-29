@@ -4,9 +4,9 @@
 //! On first run it is imported from the Python app's `token-v2.json`, which stays untouched,
 //! so neither app needs a new sign-in.
 
-use crate::google::net;
+use crate::google::{net, off_thread, retry};
 use crate::paths::config_dir;
-use crate::{Error, Result};
+use crate::{Error, Result, Stop, trace};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,7 +29,16 @@ const PYTHON_TOKEN: &str = "token-v2.json";
 const FALLBACK_TOKEN: &str = "token-rs.json";
 const KEYRING_SERVICE: &str = "ClassroomSync";
 const KEYRING_USER: &str = "google-oauth";
-const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long a sign-in waits for the user.
+pub const SIGN_IN_WAIT: Duration = Duration::from_secs(180);
+pub const BLOCKED: &str = "Google blocked this account for this app (school admin setting).\n\n\
+                           Ask your school's IT to allow the app, or sign in with another account.";
+
+/// Google's words for "the Workspace admin doesn't allow this app or account".
+pub fn is_blocked(text: &str) -> bool {
+    let low = text.to_lowercase();
+    ["admin_policy_enforced", "org_internal", "access_not_configured_for_domain", "classroomdisabled"].iter().any(|k| low.contains(k))
+}
 
 /// The OAuth client from credentials.json (`"installed"` = a Desktop-app client).
 #[derive(Deserialize, Clone, Debug)]
@@ -109,6 +118,7 @@ impl TokenStore {
     pub fn save(&self, s: &Stored) -> Result<()> {
         let text = serde_json::to_string(s).expect("serializable");
         if self.keyring && keyring_set(&text) {
+            trace("Sign-in saved in Windows Credential Manager (google-oauth.ClassroomSync)");
             let _ = std::fs::remove_file(Self::file());
             return Ok(());
         }
@@ -116,6 +126,7 @@ impl TokenStore {
         std::fs::write(&tmp, text)?;
         restrict(&tmp);
         std::fs::rename(&tmp, Self::file())?;
+        trace(&format!("Sign-in saved in {}", Self::file().display()));
         Ok(())
     }
 
@@ -174,6 +185,8 @@ pub struct Session {
     stored: Option<Stored>,
     access: Mutex<Option<(String, Instant)>>,
     agent: ureq::Agent,
+    /// Ends any request made with this session.
+    pub(crate) stop: Stop,
 }
 
 #[derive(Deserialize)]
@@ -190,7 +203,13 @@ struct TokenAnswer {
 impl Session {
     /// A fixed access token that never expires (tests, fake servers).
     pub fn with_access_token(token: &str, agent: ureq::Agent) -> Self {
-        Session { stored: None, access: Mutex::new(Some((token.into(), Instant::now() + Duration::from_secs(1 << 30)))), agent }
+        Session { stored: None, access: Mutex::new(Some((token.into(), Instant::now() + Duration::from_secs(1 << 30)))), agent, stop: Stop::new() }
+    }
+
+    /// Requests made with this session end when `stop` is set.
+    pub fn stop(mut self, stop: &Stop) -> Self {
+        self.stop = stop.clone();
+        self
     }
 
     pub fn agent(&self) -> &ureq::Agent {
@@ -207,40 +226,61 @@ impl Session {
         let Some(stored) = &self.stored else {
             return a.as_ref().map(|(t, _)| t.clone()).ok_or_else(|| Error::Setup("Not signed in.".into()));
         };
-        let (token, exp) = refresh(stored, &self.agent)?;
+        let (token, exp) = refresh(stored, &self.agent, &self.stop)?;
         *a = Some((token.clone(), exp));
         Ok(token)
     }
 }
 
-/// Refresh-token grant. Err(Setup) when Google refuses the refresh token (expired, revoked).
-fn refresh(s: &Stored, agent: &ureq::Agent) -> Result<(String, Instant)> {
-    let mut resp = agent
-        .post(&s.token_uri)
-        .send_form([
-            ("grant_type", "refresh_token"),
-            ("refresh_token", s.refresh_token.as_str()),
-            ("client_id", s.client_id.as_str()),
-            ("client_secret", s.client_secret.as_str()),
-        ])
-        .map_err(net)?;
-    let status = resp.status().as_u16();
-    let body = resp.body_mut().read_to_string().map_err(net)?;
-    if status >= 400 {
-        return Err(Error::Setup(format!("Google refused the saved sign-in ({status}): {}", body.trim())));
+/// POST to the token endpoint → (status, body). The body holds tokens: never log it.
+fn post_form(agent: &ureq::Agent, stop: &Stop, uri: &str, fields: &[(&'static str, &str)]) -> Result<(u16, String)> {
+    let fields: Vec<(&str, String)> = fields.iter().map(|(k, v)| (*k, v.to_string())).collect();
+    let (agent, uri, grant) = (agent.clone(), uri.to_string(), fields[0].1.clone());
+    let r = off_thread(stop, move || {
+        let mut resp = agent.post(&uri).send_form(fields.iter().map(|(k, v)| (*k, v.as_str()))).map_err(net)?;
+        Ok((resp.status().as_u16(), resp.body_mut().read_to_string().map_err(net)?))
+    });
+    match &r {
+        Ok((status, _)) => trace(&format!("Token request ({grant}) -> HTTP {status}")),
+        Err(e) => trace(&format!("Token request ({grant}) -> {}: {e}", e.kind())),
     }
-    let t: TokenAnswer = serde_json::from_str(&body).map_err(|e| Error::Net(format!("bad token answer: {e}")))?;
+    r
+}
+
+fn token_answer(body: &str) -> Result<TokenAnswer> {
+    // no details: serde's message can quote the body
+    serde_json::from_str(body).map_err(|_| Error::Net("Google's sign-in server sent an unreadable answer".into()))
+}
+
+/// Refresh-token grant. Err(Setup) when Google refuses the refresh token (expired, revoked).
+fn refresh(s: &Stored, agent: &ureq::Agent, stop: &Stop) -> Result<(String, Instant)> {
+    let (status, body) = post_form(agent, stop, &s.token_uri, &[
+        ("grant_type", "refresh_token"),
+        ("refresh_token", &s.refresh_token),
+        ("client_id", &s.client_id),
+        ("client_secret", &s.client_secret),
+    ])?;
+    if status >= 500 {
+        return Err(Error::Net(format!("Google's sign-in server has a problem (HTTP {status})")));
+    }
+    if status >= 400 {
+        let why = if is_blocked(&body) { BLOCKED } else { "Google refused the saved sign-in." };
+        return Err(Error::Setup(format!("{why}\n\nDetails: HTTP {status} {}", body.trim())));
+    }
+    let t = token_answer(&body)?;
     Ok((t.access_token, Instant::now() + Duration::from_secs(t.expires_in.unwrap_or(3600))))
 }
 
 /// Load the saved sign-in (refreshing it); if there is none or Google refuses it, sign in
 /// interactively (`interactive`) or fail with "Not signed in.".
-pub fn get_credentials(interactive: bool, store: &TokenStore, agent: ureq::Agent) -> Result<Session> {
+pub fn get_credentials(interactive: bool, store: &TokenStore, agent: ureq::Agent, stop: &Stop) -> Result<Session> {
+    let session = |stored, access, agent| Session { stored: Some(stored), access: Mutex::new(Some(access)), agent, stop: stop.clone() };
     if let Some(stored) = store.load() {
-        match refresh(&stored, &agent) {
-            Ok(access) => return Ok(Session { stored: Some(stored), access: Mutex::new(Some(access)), agent }),
-            Err(Error::Setup(_)) => {} // refused: sign in again
-            Err(e) => return Err(e),   // no network: keep the sign-in
+        match retry(stop, || refresh(&stored, &agent, stop)) {
+            Ok(access) => return Ok(session(stored, access, agent)),
+            // refused: sign in again, unless the admin blocks the app (Google would only say so again)
+            Err(Error::Setup(m)) if !m.starts_with(BLOCKED) => {}
+            Err(e) => return Err(e), // no network: keep the sign-in
         }
     }
     if !interactive {
@@ -249,15 +289,9 @@ pub fn get_credentials(interactive: bool, store: &TokenStore, agent: ureq::Agent
     let path = crate::paths::client_secrets_path()
         .ok_or_else(|| Error::Setup("No Google OAuth client (credentials.json) configured.".into()))?;
     let client = Client::from_json(&std::fs::read_to_string(&path)?)?;
-    let (stored, access) = sign_in(&client, &agent, open_browser).map_err(|e| match e {
-        Error::Setup(m) if m.starts_with("Google sign-in did not complete") => Error::Setup(m),
-        e => Error::Setup(format!(
-            "Google sign-in did not complete.\n\nIf Google showed \"Access blocked\" or \"admin_policy_enforced\", \
-             your university's Google admin blocks this app.\n\nDetails: {e}"
-        )),
-    })?;
+    let (stored, access) = sign_in(&client, &agent, stop, SIGN_IN_WAIT, open_browser)?;
     store.save(&stored)?;
-    Ok(Session { stored: Some(stored), access: Mutex::new(Some(access)), agent })
+    Ok(session(stored, access, agent))
 }
 
 pub fn sign_out(store: &TokenStore) {
@@ -282,8 +316,9 @@ pub fn open_browser(url: &str) {
 }
 
 /// Installed-app flow: loopback server on 127.0.0.1:<random>, PKCE (S256), consent screen in the
-/// system browser (`open`), then the code exchange. Waits up to 5 minutes.
-pub fn sign_in(client: &Client, agent: &ureq::Agent, open: impl Fn(&str)) -> Result<(Stored, (String, Instant))> {
+/// system browser (`open`), then the code exchange. Waits up to `wait` for the user, or until Stop.
+pub fn sign_in(client: &Client, agent: &ureq::Agent, stop: &Stop, wait: Duration, open: impl Fn(&str))
+               -> Result<(Stored, (String, Instant))> {
     let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| Error::Net(format!("can't listen on 127.0.0.1: {e}")))?;
     let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
     let redirect = format!("http://127.0.0.1:{port}/");
@@ -301,15 +336,25 @@ pub fn sign_in(client: &Client, agent: &ureq::Agent, open: impl Fn(&str)) -> Res
         state,
         challenge
     );
+    trace(&format!("Sign-in: listening on 127.0.0.1:{port}, opening the system browser"));
     open(&url);
 
-    let deadline = Instant::now() + SIGN_IN_TIMEOUT;
+    let deadline = Instant::now() + wait;
     let code = loop {
+        stop.check()?; // returning closes the server
         let left = deadline.saturating_duration_since(Instant::now());
-        let req = server.recv_timeout(left).map_err(|e| Error::Net(e.to_string()))?;
-        let Some(req) = req else {
-            return Err(Error::Setup("Google sign-in did not complete (timed out after 5 minutes).".into()));
-        };
+        if left.is_zero() {
+            trace("Sign-in: timed out");
+            // Google's "Access blocked" page never comes back here, so it ends as a timeout too
+            return Err(Error::Setup(format!(
+                "Sign-in timed out.\n\nPress Refresh to try again, and finish in the browser within {} minutes.\n\n\
+                 If Google showed \"Access blocked\" or \"admin_policy_enforced\": Google blocked this account for this app \
+                 (school admin setting).",
+                SIGN_IN_WAIT.as_secs() / 60
+            )));
+        }
+        let req = server.recv_timeout(left.min(Duration::from_millis(200))).map_err(|e| Error::Net(e.to_string()))?;
+        let Some(req) = req else { continue };
         let params = query_params(req.url());
         let get = |k: &str| params.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         if get("state").as_deref() != Some(state.as_str()) {
@@ -318,7 +363,16 @@ pub fn sign_in(client: &Client, agent: &ureq::Agent, open: impl Fn(&str)) -> Res
         }
         if let Some(err) = get("error") {
             let _ = req.respond(tiny_http::Response::from_string(format!("Sign-in failed: {err}")));
-            return Err(Error::Net(err));
+            trace(&format!("Sign-in: Google answered {err}"));
+            return Err(Error::Setup(if err == "access_denied" {
+                "Google didn't give access (access_denied).\n\nEither Cancel was pressed on Google's page, or Google blocked this \
+                 account for this app (school admin setting)."
+                    .into()
+            } else if is_blocked(&err) {
+                format!("{BLOCKED}\n\nDetails: {err}")
+            } else {
+                format!("Google sign-in did not complete.\n\nDetails: {err}")
+            }));
         }
         if let Some(code) = get("code") {
             let page = "Signed in! You can close this tab and go back to Classroom Sync.";
@@ -326,30 +380,30 @@ pub fn sign_in(client: &Client, agent: &ureq::Agent, open: impl Fn(&str)) -> Res
             break code;
         }
     };
-    exchange(client, agent, &code, &redirect, &verifier)
+    drop(server);
+    trace("Sign-in: Google sent the code");
+    exchange(client, agent, stop, &code, &redirect, &verifier)
 }
 
 /// Authorization-code grant (with the PKCE verifier).
-pub fn exchange(client: &Client, agent: &ureq::Agent, code: &str, redirect: &str, verifier: &str)
-                -> Result<(Stored, (String, Instant))> {
-    let mut resp = agent
-        .post(&client.token_uri)
-        .send_form([
+fn exchange(client: &Client, agent: &ureq::Agent, stop: &Stop, code: &str, redirect: &str, verifier: &str)
+            -> Result<(Stored, (String, Instant))> {
+    let (status, body) = retry(stop, || {
+        post_form(agent, stop, &client.token_uri, &[
             ("grant_type", "authorization_code"),
             ("code", code),
-            ("client_id", client.client_id.as_str()),
-            ("client_secret", client.client_secret.as_str()),
+            ("client_id", &client.client_id),
+            ("client_secret", &client.client_secret),
             ("redirect_uri", redirect),
             ("code_verifier", verifier),
         ])
-        .map_err(net)?;
-    let status = resp.status().as_u16();
-    let body = resp.body_mut().read_to_string().map_err(net)?;
+    })?;
     if status >= 400 {
-        return Err(Error::Net(format!("token exchange failed ({status}): {}", body.trim())));
+        let why = if is_blocked(&body) { BLOCKED } else { "Google sign-in did not complete." };
+        return Err(Error::Setup(format!("{why}\n\nDetails: HTTP {status} {}", body.trim())));
     }
-    let t: TokenAnswer = serde_json::from_str(&body).map_err(|e| Error::Net(format!("bad token answer: {e}")))?;
-    let refresh_token = t.refresh_token.ok_or_else(|| Error::Net("Google sent no refresh token".into()))?;
+    let t = token_answer(&body)?;
+    let refresh_token = t.refresh_token.ok_or_else(|| Error::Setup("Google sent no refresh token. Try signing in again.".into()))?;
     let stored = Stored {
         refresh_token,
         client_id: client.client_id.clone(),

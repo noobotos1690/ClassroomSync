@@ -7,7 +7,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::fmt;
 use std::io::{Read, Write};
-use std::time::Duration;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 /// A Google API error answer: (status, machine reason, human message).
 #[derive(Debug, Clone)]
@@ -105,21 +106,55 @@ impl Default for Endpoints {
     }
 }
 
-/// Shared HTTP agent: status codes are answers, not errors; no overall timeout (big downloads).
+/// One request, from connecting to the last byte. File downloads: until the answer starts, then
+/// the longest gap without data.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Shared HTTP agent: status codes are answers, not errors.
 pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_recv_response(Some(Duration::from_secs(120)))
+        .timeout_global(Some(REQUEST_TIMEOUT))
         .user_agent("ClassroomSync")
         .build()
         .into()
 }
 
 pub fn net(e: ureq::Error) -> Error {
-    match e {
-        ureq::Error::Io(e) => Error::Net(format!("network error: {e}")),
-        e => Error::Net(e.to_string()),
+    Error::Net(match e {
+        ureq::Error::Timeout(_) => format!("Google didn't answer in time ({e})"),
+        ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
+            format!("No internet, or Google can't be reached ({e})")
+        }
+        e => e.to_string(),
+    })
+}
+
+/// Runs a blocking HTTP call on its own thread, so Stop works at once. A stopped call is left
+/// behind; it ends by its own timeout.
+pub(crate) fn off_thread<T: Send + 'static>(stop: &Stop, f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    stop.check()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || tx.send(f()));
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(r) => return r,
+            Err(RecvTimeoutError::Timeout) => stop.check()?,
+            Err(RecvTimeoutError::Disconnected) => return Err(Error::Net("the request crashed".into())),
+        }
+    }
+}
+
+/// Runs f again, once, 2 seconds after a network error.
+pub(crate) fn retry<T>(stop: &Stop, f: impl Fn() -> Result<T>) -> Result<T> {
+    match f() {
+        Err(Error::Net(m)) => {
+            crate::trace(&format!("{m}; trying once more"));
+            stop.sleep(2.0)?;
+            f()
+        }
+        r => r,
     }
 }
 
@@ -142,32 +177,47 @@ impl Google {
         Google { session, ep, agent }
     }
 
-    /// GET with the bearer token; one retry after a 401 with a fresh token.
-    fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Response> {
+    /// GET with the bearer token → (status, what `read` made of the answer); again after a 401
+    /// with a fresh token. `file`: a download, so no limit on the whole transfer.
+    fn get<T: Send + 'static>(&self, url: &str, query: &[(&str, &str)], file: bool, read: fn(Response) -> Result<T>) -> Result<(u16, T)> {
+        let stop = &self.session.stop;
         for attempt in 0..2 {
             let token = self.session.bearer(attempt > 0)?;
             let mut req = self.agent.get(url).header("Authorization", &format!("Bearer {token}"));
             for (k, v) in query {
                 req = req.query(*k, *v);
             }
-            let resp = req.call().map_err(net)?;
-            if resp.status().as_u16() == 401 && attempt == 0 {
+            if file {
+                req = req.config().timeout_global(None).timeout_recv_response(Some(REQUEST_TIMEOUT)).build();
+            }
+            let (path, start) = (url.split('?').next().unwrap_or_default(), Instant::now());
+            crate::trace(&format!("GET {path}"));
+            let r = off_thread(stop, move || {
+                let resp = req.call().map_err(net)?;
+                Ok((resp.status().as_u16(), read(resp)?))
+            });
+            let ms = start.elapsed().as_millis();
+            match &r {
+                Ok((status, _)) => crate::trace(&format!("GET {path} -> HTTP {status}, {ms} ms")),
+                Err(e) => crate::trace(&format!("GET {path} -> {}: {e}, {ms} ms", e.kind())),
+            }
+            if matches!(r, Ok((401, _))) && attempt == 0 {
                 continue;
             }
-            return Ok(resp);
+            return r;
         }
         unreachable!()
     }
 
-    /// GET → JSON, Google errors as `Error::Api`.
+    /// GET → JSON, Google errors as `Error::Api`; one retry after a network error.
     pub fn get_json<T: DeserializeOwned>(&self, url: &str, query: &[(&str, &str)]) -> Result<T> {
-        let mut resp = self.get(url, query)?;
-        let status = resp.status().as_u16();
+        let (status, body) = retry(&self.session.stop, || {
+            self.get(url, query, false, |mut r| r.body_mut().with_config().limit(1 << 28).read_to_vec().map_err(net))
+        })?;
         if status >= 400 {
-            let body = resp.body_mut().read_to_string().unwrap_or_default();
-            return Err(Error::Api(ApiError::from_body(status, &body)));
+            return Err(Error::Api(ApiError::from_body(status, &String::from_utf8_lossy(&body))));
         }
-        serde_json::from_reader(resp.body_mut().as_reader()).map_err(|e| Error::Net(format!("bad answer from Google: {e}")))
+        serde_json::from_slice(&body).map_err(|e| Error::Net(format!("bad answer from Google: {e}")))
     }
 
     /// Every page of a list call (pageSize=100), items under `key`.
@@ -217,21 +267,40 @@ impl Google {
     }
 
     fn download_once(&self, url: &str, query: &[(&str, &str)], w: &mut std::fs::File, stop: &Stop) -> Result<()> {
-        let mut resp = self.get(url, query)?;
-        let status = resp.status().as_u16();
+        let (status, mut resp) = self.get(url, query, true, Ok)?;
         if status >= 400 {
-            let body = resp.body_mut().with_config().limit(1 << 20).read_to_string().unwrap_or_default();
+            let body = off_thread(stop, move || Ok(resp.body_mut().with_config().limit(1 << 20).read_to_string().unwrap_or_default()))?;
             return Err(Error::Api(ApiError::from_body(status, &body)));
         }
-        let mut body = resp.body_mut().with_config().limit(u64::MAX).reader();
-        let mut buf = vec![0u8; 64 * 1024];
+        // read on a thread of its own: a stalled connection must not hide Stop
+        let mut body = resp.into_body().into_with_config().limit(u64::MAX).reader();
+        let (tx, rx) = mpsc::sync_channel(4);
+        std::thread::spawn(move || {
+            loop {
+                let mut buf = vec![0u8; 64 * 1024];
+                let r = body.read(&mut buf).map(|n| {
+                    buf.truncate(n);
+                    buf
+                });
+                let last = !matches!(&r, Ok(b) if !b.is_empty());
+                if tx.send(r).is_err() || last {
+                    return;
+                }
+            }
+        });
+        let mut heard = Instant::now();
         loop {
             stop.check()?;
-            let n = body.read(&mut buf).map_err(|e| Error::Net(format!("network error: {e}")))?;
-            if n == 0 {
-                return Ok(());
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(Ok(b)) if b.is_empty() => return Ok(()),
+                Ok(Ok(b)) => {
+                    w.write_all(&b)?;
+                    heard = Instant::now();
+                }
+                Ok(Err(e)) => return Err(Error::Net(format!("the connection broke ({e})"))),
+                Err(RecvTimeoutError::Timeout) if heard.elapsed() < REQUEST_TIMEOUT => {}
+                Err(_) => return Err(Error::Net("the download stalled".into())),
             }
-            w.write_all(&buf[..n])?;
         }
     }
 }
@@ -406,7 +475,12 @@ pub fn list_courses(g: &Google, include_archived: bool) -> Result<Vec<Course>> {
     if include_archived {
         q.push(("courseStates", "ARCHIVED"));
     }
-    let mut courses: Vec<Course> = g.list_all(&g.classroom("courses"), "courses", &q)?;
+    let mut courses: Vec<Course> = g.list_all(&g.classroom("courses"), "courses", &q).map_err(|e| match e {
+        Error::Api(e) if e.status == 403 && (e.is_policy_block() || crate::auth::is_blocked(&e.message)) => {
+            Error::Setup(format!("{}\n\nGoogle said: {}", crate::auth::BLOCKED, e.message))
+        }
+        e => e,
+    })?;
     courses.sort_by_key(|c| c.name.to_lowercase());
     Ok(courses)
 }
