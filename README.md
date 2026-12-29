@@ -32,7 +32,7 @@ Google requires you to have your own OAuth client before any app can read Classr
 2. On the **OAuth consent screen**, choose **External** and add your Classroom e-mail under **Test users**.
 3. Under **Credentials → OAuth client ID**, choose **Desktop app** and download the JSON file.
 4. In the app, click **Choose credentials.json…**, then sign in with Google in the browser tab that opens.
-5. **University accounts (EWU):** click **Sign in to Google for downloads…** under Options. A separate browser window opens: sign in with your university account there, **close that window**, then click OK in the app. A green **✓ signed in** appears. You only do this once (see below).
+5. **University accounts (EWU):** click **Sign in to Google for downloads…** under Options. A separate browser window opens: sign in with your university account there within 3 minutes, then **close that window**. A green **✓ signed in** appears. You only do this once (see below).
 
 **Tip:** if you put `credentials.json` next to `legacy-python\build.bat` *before* building, it gets built into the exe and the app skips step 4's file picker. Only do that for your own copy; don't share that exe.
 
@@ -55,7 +55,7 @@ There are also two options that make it zero-click:
 Some universities, EWU included, block third-party apps from reading Google Drive. The app notices this and switches to **Built-in browser** by itself (Options → **Download method**):
 
 - It uses a browser you already have: **Edge, Chrome, Brave, Chromium or Vivaldi** (Firefox can't be used). Options shows which one, e.g. **Using Brave**. **Choose browser…** picks a different one.
-- It keeps **its own** profile in that browser, separate from your normal browsing. You sign in to Google in it **once** with **Sign in to Google for downloads…**: a window opens, you sign in with your university account, close the window and click OK. Then **✓ signed in** appears. The app never sees your password.
+- It keeps **its own** profile in that browser, separate from your normal browsing. You sign in to Google in it **once** with **Sign in to Google for downloads…**: a window opens, you sign in with your university account and close the window. Then **✓ signed in** appears. The app never sees your password.
 - During a sync that browser runs **hidden**: no tabs, nothing steals focus, and nothing goes through your Downloads folder. Each file goes straight into its course folder, named after its Classroom title.
 - Big Drive files download in pieces over several connections at once (4 by default). If a sync stops halfway (Stop, a crash, the network drops), the next sync **continues where it left off** ("resuming at 40%") instead of starting over.
 - If you switch to a different browser, sign in once more: each browser has its own profile.
@@ -87,7 +87,11 @@ If you used the old "Download through my web browser" option, the app keeps you 
 | `… (continues next sync)` | The network dropped during a download. The next sync continues it. |
 | "No Chromium-based browser was found" | Install Chrome or Chromium (see above), or point the app to one with **Choose browser…**. |
 | "The built-in browser isn't signed in" | Click **Sign in to Google for downloads…**, sign in with your Classroom account, close that window, and sync again. |
-| "The Classroom Sync browser window is still open" | Close the sign-in window (all of its tabs) and try again. |
+| "Browser profile in use" | Close the browser window Classroom Sync opened (all of its tabs) and try again. |
+| "Sign-in timed out" | Sign-in waits 3 minutes. Start it again, or press **Cancel** to stop waiting. |
+| "Google blocked this account for this app" | A school admin setting. Only your university's IT can allow it. |
+| "No internet, or Google can't be reached" | Check your connection and sync again. It continues where it left off. |
+| Something else is stuck | Press **Stop** (or **Cancel**), then look at the end of `%APPDATA%\ClassroomSync\sync.log`: each step is written there with its time, never a password or token. |
 | The build failed | Send the contents of `build.log` to Claude. |
 
 The app keeps its settings, sign-in and its own browser profile (`browser-profile`) in `%APPDATA%\ClassroomSync`, and unfinished downloads in `partial` (deleted after 30 days if never finished). Delete that folder to reset it. **Sign out** also offers to delete the browser profile.

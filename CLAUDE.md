@@ -27,7 +27,7 @@ app moved unchanged to `legacy-python/` and stays the shipped app until Phase 5 
 
 ### Commands (Git Bash or PowerShell, in this folder)
 ```
-cargo test --workspace                       # ~65 tests, fakes only
+cargo test --workspace                       # ~80 tests, fakes only
 CLASSROOM_SYNC_TEST_REAL_BROWSER=1 cargo test -p classroom-cdp --test cdp real_browser   # + real headless browser, local server
 cargo clippy --workspace --all-targets
 cargo build -p classroom-sync-cli --release  # target/release/classroom-sync.exe
@@ -579,6 +579,26 @@ cookies, and only passes generic Chromium flags.
   A file that is both a material and my submission is three separate files when it's in two posts plus my work.
 - Rule: anything that identifies a **local copy** (manifest keys, `failed`, prefetch results) must include the post. Only the
   `partial\` resume key stays per Drive file.
+
+### 6.12 The window froze during sign-in and sync (Dec 2026, Rust GUI)
+`rfd::MessageDialog::show()` ran **on the UI thread and without an owner window**. While such a box is open the
+event loop stands still, so the window can't repaint, move, stop or close; without an owner the box can also sit
+*behind* it, and the app looks dead until Task Manager. It hit right after "Sign in to Google for downloads…" and at the
+start of a sync. Full trace: `DIAGNOSIS.md`. Rules since then:
+- **Nothing on the UI thread may wait**: no dialog, file picker, network, browser or big delete. Dialogs go through
+  `App::message`/`dialog` (own thread, `.set_parent`), other slow work through `aside` or `run_bg`; results come back
+  with `invoke_from_event_loop`. Test: `the_window_stays_free_while_google_is_slow_and_stop_ends_the_sync`.
+- **Every wait has a limit and listens to the shared `Stop`**: sign-in 3 min (`auth::SIGN_IN_WAIT`), DevTools 30 s, each
+  request 60 s (`google::REQUEST_TIMEOUT`; a download: 60 s without data) plus one retry after 2 s on network errors only.
+  Blocking HTTP runs in `google::off_thread`, so Stop works within 0.1 s; the abandoned request ends by its own limit.
+- **There are two sign-ins.** The app's (OAuth in the default browser, a local web server waits for the answer) and the
+  download browser's (a window on our own profile; nothing is sent back, so we watch for its window to close, then ask a
+  hidden browser). "Chrome opens but sign-in doesn't complete" was the second one.
+- **Leftover browsers** (`crates/cdp/src/leftovers.rs`) are found by who holds `<our profile>\lockfile` open, never by name
+  alone, so the user's own Chrome can't match. A browser that a running Classroom Sync started is never a leftover.
+  Run the opt-in `real_browser` test after touching this: the fakes didn't notice when it closed its own session.
+- `sync.log` has a `· ` line for each step (sign-in, browser pid, DevTools port, where the token went, each request's
+  start and end). Paths only, no query strings: codes and tokens travel there.
 
 ---
 
