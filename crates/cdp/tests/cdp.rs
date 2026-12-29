@@ -399,10 +399,23 @@ const POWERSHELL: &str = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell
 fn a_leftover_browser_on_our_profile_is_closed_first() {
     let t = setup();
     std::fs::create_dir_all(&t.profile).unwrap();
-    let mut left = holder(&t.profile).unwrap();
-    assert!(!left.exited());
-    drop(Session::start(&Config { exe: POWERSHELL.into(), profile: t.profile.clone(), headless: true }, &t.spawn(), &Stop::new()).unwrap());
-    assert!(left.exited());
+    // an orphan, as after a crash: the process that started it is gone
+    let lock = t.profile.join("lockfile");
+    let hold = format!("$f = [IO.File]::Open('{}', 'Create', 'Write', 'Read'); Start-Sleep 60", lock.display());
+    let start = format!("Start-Process {POWERSHELL} -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',\"{hold}\"").replace("$f", "`$f");
+    assert!(std::process::Command::new(POWERSHELL).args(["-NoProfile", "-Command", &start]).status().unwrap().success());
+    let end = Instant::now() + Duration::from_secs(20);
+    while !lock.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(std::fs::remove_file(&lock).is_err(), "nobody holds the lock file");
+    let cfg = Config { exe: POWERSHELL.into(), profile: t.profile.clone(), headless: true };
+    drop(Session::start(&cfg, &t.spawn(), &Stop::new()).unwrap());
+    // one that is ours and running is not a leftover
+    let mut mine = holder(&t.profile).unwrap();
+    assert!(Session::start(&cfg, &t.spawn(), &Stop::new()).err().unwrap().is_setup());
+    assert!(!mine.exited());
+    mine.kill();
 }
 
 #[cfg(windows)]

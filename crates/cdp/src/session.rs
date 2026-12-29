@@ -205,10 +205,11 @@ struct Shared {
     cv: Condvar,
 }
 
-/// Makes sure no browser runs on our profile: closes one left behind, then clears its lock file.
+/// Makes sure no browser runs on our profile: closes one an earlier run left behind and clears
+/// its lock file. One in use by this or another Classroom Sync is an error.
 fn free_profile(cfg: &Config) -> Result<()> {
     std::fs::create_dir_all(&cfg.profile)?;
-    leftovers::close(&cfg.profile, &cfg.exe, true);
+    leftovers::close(&cfg.profile, &cfg.exe, false);
     // Windows keeps this file locked while a browser runs on the profile
     match std::fs::remove_file(cfg.profile.join("lockfile")) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
