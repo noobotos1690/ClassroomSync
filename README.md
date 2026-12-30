@@ -15,9 +15,9 @@ Desktop\Classroom\
             └── Turned in\           ← your own submitted files, with their real names
 ```
 
-> **v2 in progress:** the app is being rewritten in Rust (smaller, less memory). Until it's finished, the app you build and use is still the Python one in `legacy-python\`. Developers: see *Rust version (developers)* at the end. To try the Rust app, double-click **`build.bat`** in this folder (not the one in `legacy-python`): it needs Rust, and it makes `ClassroomSync.exe` on your Desktop plus an installer, `dist\ClassroomSync-Setup.exe`.
+> **Download:** get `ClassroomSync-Setup.exe` from [Releases](https://github.com/noobotos1690/ClassroomSync/releases/latest), run it, then follow *First launch* below. Version 2 is rewritten in Rust (smaller, less memory) and keeps your files and settings from the Python version, which is still in `legacy-python\`. To build version 2 yourself, install Rust and double-click **`build.bat`** in this folder; see *Rust version (developers)* at the end.
 
-## Build the .exe (once)
+## Build the old Python version (optional)
 
 1. Unzip this folder anywhere.
 2. Double-click **`legacy-python\build.bat`**. It sets up a private build environment, packages the app, and copies **`ClassroomSync.exe` to your Desktop**. This takes 2–4 minutes.
