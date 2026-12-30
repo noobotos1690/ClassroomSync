@@ -1,0 +1,3 @@
+# cmd needs CRLF, also in GitHub's ZIP
+*.bat text eol=crlf
+*.iss text eol=crlf

@@ -1,0 +1,408 @@
+// Classroom Sync window: the Python app's screens (app.py) in Slint. All texts are the Python ones.
+
+import { Button, CheckBox, ComboBox, LineEdit, SpinBox, ProgressIndicator, GroupBox, ListView, Palette, AboutSlint } from "std-widgets.slint";
+
+export struct CourseRow {
+    id: string,
+    text: string,
+    checked: bool,
+}
+
+// muted text (#6b6b6b, dark #a0a0a0)
+component Muted inherits Text {
+    color: Palette.color-scheme == ColorScheme.dark ? #a0a0a0 : #6b6b6b;
+    vertical-alignment: center;
+}
+
+component Label inherits Text {
+    vertical-alignment: center;
+}
+
+component SetupScreen inherits VerticalLayout {
+    callback open-console();
+    callback choose-secrets();
+    padding: 36px;
+    spacing: 8px;
+    alignment: start;
+    Text {
+        text: "Welcome to Classroom Sync";
+        font-size: 24px;
+        font-weight: 700;
+    }
+    Muted {
+        text: "One-time setup (≈5 min). Google requires your own OAuth client file (credentials.json) before any app can read your Classroom.";
+        wrap: word-wrap;
+    }
+    Rectangle { height: 14px; }
+    for step in [
+        "1.   Open Google Cloud Console and create a project (any name).",
+        "2.   APIs & Services → Library → enable “Google Classroom API” and “Google Drive API”.",
+        "3.   OAuth consent screen → External → under Test users, add your Classroom e-mail.",
+        "4.   Credentials → Create credentials → OAuth client ID → Application type “Desktop app”.",
+        "5.   Download the JSON file, then click “Choose credentials.json” below.",
+    ]: Text {
+        text: step;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        padding-top: 28px;
+        spacing: 12px;
+        alignment: start;
+        Button {
+            text: "Open Google Cloud Console";
+            clicked => { root.open-console(); }
+        }
+        Button {
+            text: "Choose credentials.json…";
+            primary: true;
+            clicked => { root.choose-secrets(); }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Classroom Sync";
+    icon: @image-url("app.png");
+    in property <length> start-height: 830px;
+    preferred-width: 920px;
+    preferred-height: start-height;
+    min-width: 740px;
+    min-height: 600px;
+
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    // ── state set from Rust ──
+    in property <bool> setup;
+    in property <string> account: "Connecting…";
+    in-out property <string> output;
+    in property <[CourseRow]> courses;
+    in property <string> courses-note: "Loading courses…";
+    in-out property <int> export-index;
+    in-out property <int> method-index;
+    in-out property <int> theme-index;
+    in property <int> signin-state; // 0 not checked, 1 signed in, 2 not signed in, 3 checking
+    in property <string> browser-text;
+    in-out property <int> connections: 4;
+    in-out property <string> speed: "0";
+    in-out property <bool> announcements;
+    in-out property <bool> include-archived;
+    in-out property <bool> date-prefix: true;
+    in-out property <bool> sync-on-open;
+    in-out property <bool> submissions: true;
+    in-out property <bool> drafts;
+    in-out property <bool> autostart;
+    in property <bool> show-autostart;
+    in property <string> status;
+    in property <float> progress;
+    in property <bool> sync-enabled;
+    in property <bool> stop-enabled;
+    in property <string> stop-text: "Stop"; // "Cancel" while signing in
+    in property <[string]> log;
+    in property <int> log-serial; // bumped after new lines: scroll to the end
+
+    // ── what the user did ──
+    callback open-console();
+    callback choose-secrets();
+    callback sign-out();
+    callback output-committed(string);
+    callback browse();
+    callback open-folder();
+    callback tick-all(bool);
+    callback refresh();
+    callback course-toggled(int, bool);
+    callback export-changed(int);
+    callback method-changed(int);
+    callback theme-changed(int);
+    callback browser-sign-in();
+    callback choose-browser();
+    callback connections-changed(int);
+    callback speed-committed(string);
+    callback option-toggled(string, bool);
+    callback autostart-toggled(bool);
+    callback sync();
+    callback stop();
+
+    public function apply-theme(t: int) {
+        Palette.color-scheme = t == 1 ? ColorScheme.light : t == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+
+    about := PopupWindow {
+        x: root.width - 420px;
+        y: 50px;
+        width: 400px;
+        Rectangle {
+            background: Palette.background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 6px;
+            AboutSlint { }
+        }
+    }
+
+    if root.setup: SetupScreen {
+        open-console => { root.open-console(); }
+        choose-secrets => { root.choose-secrets(); }
+    }
+
+    if !root.setup: VerticalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 0px;
+
+        // header
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: "Classroom Sync";
+                font-size: 24px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Muted { text: root.account; }
+            Button {
+                text: "Sign out";
+                clicked => { root.sign-out(); }
+            }
+            Button {
+                text: "About";
+                clicked => { about.show(); }
+            }
+        }
+
+        // save to
+        HorizontalLayout {
+            padding-top: 14px;
+            padding-bottom: 12px;
+            spacing: 8px;
+            Label { text: "Save to"; }
+            out-edit := LineEdit {
+                text <=> root.output;
+                horizontal-stretch: 1;
+                accepted => { root.output-committed(self.text); }
+                changed has-focus => {
+                    if !self.has-focus { root.output-committed(self.text); }
+                }
+            }
+            Button {
+                text: "Browse…";
+                clicked => { root.browse(); }
+            }
+            Button {
+                text: "Open folder";
+                clicked => { root.open-folder(); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            // courses
+            GroupBox {
+                title: "Courses";
+                width: (parent.width - 12px) / 2;
+                VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button {
+                            text: "All";
+                            clicked => { root.tick-all(true); }
+                        }
+                        Button {
+                            text: "None";
+                            clicked => { root.tick-all(false); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Button {
+                            text: "Refresh";
+                            clicked => { root.refresh(); }
+                        }
+                    }
+                    if root.courses-note != "": Muted {
+                        text: root.courses-note;
+                        horizontal-alignment: left;
+                        vertical-alignment: top;
+                    }
+                    ListView {
+                        vertical-stretch: 1;
+                        min-height: 120px;
+                        for c[i] in root.courses: CheckBox {
+                            text: c.text;
+                            checked: c.checked;
+                            toggled => { root.course-toggled(i, self.checked); }
+                        }
+                    }
+                }
+            }
+
+            // options
+            GroupBox {
+                title: "Options";
+                VerticalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Label { text: "Google Docs / Slides / Sheets as"; }
+                    ComboBox {
+                        model: ["Word / PowerPoint / Excel", "PDF"];
+                        current-index <=> root.export-index;
+                        selected => { root.export-changed(self.current-index); }
+                    }
+                    Label { text: "Download method"; }
+                    ComboBox {
+                        model: ["Automatic", "Google API", "Built-in browser (recommended for university accounts)"];
+                        current-index <=> root.method-index;
+                        selected => { root.method-changed(self.current-index); }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Button {
+                            text: "Sign in to Google for downloads…";
+                            clicked => { root.browser-sign-in(); }
+                        }
+                        Label {
+                            text: root.signin-state == 1 ? "✓ signed in" : root.signin-state == 2 ? "✗ not signed in" : root.signin-state == 3 ? "checking…" : "sign-in not checked";
+                            color: root.signin-state == 1 ? (root.dark ? #6ccb5f : #107c10) : root.signin-state == 2 ? (root.dark ? #ff99a4 : #c42b1c) : Palette.foreground;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Button {
+                            text: "Choose browser…";
+                            clicked => { root.choose-browser(); }
+                        }
+                        Label { text: root.browser-text; }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Label { text: "Connections"; }
+                        SpinBox {
+                            minimum: 1;
+                            maximum: 16;
+                            value <=> root.connections;
+                            edited(v) => { root.connections-changed(v); }
+                        }
+                        Rectangle { width: 8px; }
+                        Label { text: "Speed limit"; }
+                        LineEdit {
+                            width: 80px;
+                            text <=> root.speed;
+                            accepted => { root.speed-committed(self.text); }
+                            changed has-focus => {
+                                if !self.has-focus { root.speed-committed(self.text); }
+                            }
+                        }
+                        Label { text: "KB/s"; }
+                    }
+                    CheckBox {
+                        text: "Include announcements";
+                        checked <=> root.announcements;
+                        toggled => { root.option-toggled("announcements", self.checked); }
+                    }
+                    CheckBox {
+                        text: "Include archived courses";
+                        checked <=> root.include-archived;
+                        toggled => { root.option-toggled("include_archived", self.checked); }
+                    }
+                    CheckBox {
+                        text: "Date in folder names (sorts by date)";
+                        checked <=> root.date-prefix;
+                        toggled => { root.option-toggled("date_prefix", self.checked); }
+                    }
+                    CheckBox {
+                        text: "Sync automatically when app opens";
+                        checked <=> root.sync-on-open;
+                        toggled => { root.option-toggled("sync_on_open", self.checked); }
+                    }
+                    CheckBox {
+                        text: "Download my turned-in work";
+                        checked <=> root.submissions;
+                        toggled => { root.option-toggled("include_submissions", self.checked); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 24px; // under its parent box
+                        CheckBox {
+                            text: "Also save attached but not turned in";
+                            checked <=> root.drafts;
+                            toggled => { root.option-toggled("include_drafts", self.checked); }
+                        }
+                    }
+                    if root.show-autostart: CheckBox {
+                        text: "Sync when Windows starts";
+                        checked <=> root.autostart;
+                        toggled => { root.autostart-toggled(self.checked); }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Label { text: "Theme"; }
+                        ComboBox {
+                            model: ["System", "Light", "Dark"];
+                            current-index <=> root.theme-index;
+                            selected => { root.theme-changed(self.current-index); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // status and progress
+        VerticalLayout {
+            padding-top: 16px;
+            padding-bottom: 4px;
+            spacing: 4px;
+            Muted {
+                text: root.status;
+                horizontal-alignment: left;
+                overflow: elide;
+            }
+            ProgressIndicator { progress: root.progress; }
+        }
+
+        HorizontalLayout {
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 10px;
+            alignment: start;
+            Button {
+                text: "Sync now"; // Python's "⟳" prefix: no font Slint falls back to draws ⟳ or ↻
+                primary: true;
+                min-width: 150px;
+                enabled: root.sync-enabled;
+                clicked => { root.sync(); }
+            }
+            Button {
+                text: root.stop-text;
+                enabled: root.stop-enabled;
+                clicked => { root.stop(); }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 80px;
+            border-width: 1px;
+            border-color: Palette.border;
+            background: Palette.alternate-background;
+            log-view := ListView {
+                property <int> serial: root.log-serial;
+                changed serial => {
+                    self.content-y = min(0px, self.visible-height - self.content-height);
+                }
+                for line in root.log: Text {
+                    text: line;
+                    wrap: word-wrap;
+                    font-family: "Consolas";
+                    font-size: 12px;
+                    x: 6px;
+                    width: log-view.visible-width - 12px;
+                }
+            }
+        }
+    }
+}
