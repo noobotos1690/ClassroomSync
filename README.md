@@ -91,7 +91,7 @@ If you used the old "Download through my web browser" option, the app keeps you 
 | "Sign-in timed out" | Sign-in waits 3 minutes. Start it again, or press **Cancel** to stop waiting. |
 | "Google blocked this account for this app" | A school admin setting. Only your university's IT can allow it. |
 | "No internet, or Google can't be reached" | Check your connection and sync again. It continues where it left off. |
-| Something else is stuck | Press **Stop** (or **Cancel**), then look at the end of `%APPDATA%\ClassroomSync\sync.log`: each step is written there with its time, never a password or token. |
+| Something else is stuck | Press **Stop** (or **Cancel**), then press **Copy** next to the log, or look at the end of `%APPDATA%\ClassroomSync\sync.log`: each step is written there with its time, never a password or token. |
 | The build failed | Send the contents of `build.log` to Claude. |
 
 The app keeps its settings, sign-in and its own browser profile (`browser-profile`) in `%APPDATA%\ClassroomSync`, and unfinished downloads in `partial` (deleted after 30 days if never finished). Delete that folder to reset it. **Sign out** also offers to delete the browser profile.

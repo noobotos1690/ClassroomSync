@@ -172,7 +172,7 @@ d4 is fixed for the token and manifest (tmp + rename); settings come in Phase 3.
 - [x] Status text + determinate progress bar; "⟳   Sync now" (accent) and "Stop"; log view (monospace).
 - [x] Sign-in state logic: ✗ if that browser's profile folder is missing, ✓ if `signed_in_browser` names it, else "sign-in not checked" (`app.py:552-570`). The sign-in button opens the window, then OK dialog, then checks `is_signed_in()` in the worker.
 - [x] All dialogs and status texts verbatim (Appendix A).
-- [~] Log view keeps the last 2,000 lines (**NEW**; Python's is unbounded).
+- [~] Log view keeps the last 2,000 lines (**NEW**; Python's is unbounded). **2.0.1:** a **Copy** button puts them on the clipboard.
 - [x] Worker thread + channel; the UI never touched from the worker (Python: queue polled every 100 ms).
 
 ### 1.14 Settings keys (`%APPDATA%\ClassroomSync\settings.json`, `app.py:45-61`)

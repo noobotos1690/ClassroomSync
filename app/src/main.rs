@@ -182,6 +182,10 @@ impl App {
         ui.set_log_serial(ui.get_log_serial().wrapping_add(1));
     }
 
+    fn log_text(&self) -> String {
+        self.log_model.iter().map(|l| l + "\r\n").collect::<Vec<_>>().concat()
+    }
+
     fn status(&self, s: &str) {
         self.ui().set_status(s.into());
     }
@@ -694,6 +698,7 @@ fn wire(ui: &AppWindow) {
     });
     ui.on_sync(with_app(App::start_sync));
     ui.on_stop(with_app(App::stop_sync));
+    ui.on_log_text(|| app().map(|a| a.log_text().into()).unwrap_or_default());
 }
 
 fn build(ui: &AppWindow, auto: bool, settings: Settings, logfile: Arc<LogFile>) -> Rc<App> {
@@ -827,6 +832,8 @@ mod tests {
         });
         slint::run_event_loop_until_quit().unwrap();
         assert!(app.ui().get_status().starts_with("Stopped"), "{}", app.ui().get_status());
+        app.log("one\ntwo");
+        assert!(app.ui().invoke_log_text().ends_with("one\r\ntwo\r\n"), "what Copy puts on the clipboard");
         APP.with(|a| a.borrow_mut().take());
         let _ = std::fs::remove_dir_all(&dir);
     }

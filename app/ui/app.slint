@@ -121,6 +121,7 @@ export component AppWindow inherits Window {
     callback autostart-toggled(bool);
     callback sync();
     callback stop();
+    pure callback log-text() -> string; // the whole log, for Copy
 
     public function apply-theme(t: int) {
         Palette.color-scheme = t == 1 ? ColorScheme.light : t == 2 ? ColorScheme.dark : ColorScheme.unknown;
@@ -389,7 +390,14 @@ export component AppWindow inherits Window {
             border-width: 1px;
             border-color: Palette.border;
             background: Palette.alternate-background;
+            // the only way to the clipboard from Slint: a text field's copy()
+            clip := TextInput {
+                visible: false;
+                single-line: false;
+            }
             log-view := ListView {
+                x: 0;
+                width: parent.width - copy.width - 12px;
                 property <int> serial: root.log-serial;
                 changed serial => {
                     self.content-y = min(0px, self.visible-height - self.content-height);
@@ -401,6 +409,27 @@ export component AppWindow inherits Window {
                     font-size: 12px;
                     x: 6px;
                     width: log-view.visible-width - 12px;
+                }
+            }
+            copy := Button {
+                property <bool> copied;
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                width: 84px;
+                text: self.copied ? "Copied" : "Copy";
+                accessible-label: "Copy the log";
+                enabled: root.log.length > 0;
+                clicked => {
+                    clip.text = root.log-text();
+                    clip.select-all();
+                    clip.copy();
+                    clip.text = "";
+                    self.copied = true;
+                }
+                Timer {
+                    interval: 1.5s;
+                    running: copy.copied;
+                    triggered => { copy.copied = false; }
                 }
             }
         }
